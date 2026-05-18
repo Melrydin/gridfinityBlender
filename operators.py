@@ -354,7 +354,7 @@ class GRIDFINITY_OT_create_stacking_lip_array(GridfinityBaseOperator):
 
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.000001)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
         bm.to_mesh(mesh)
         bm.free()
 
@@ -400,7 +400,7 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
 
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.000001)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
         bm.to_mesh(mesh)
         bm.free()
 
@@ -430,7 +430,8 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
         bool_mod = grid_obj.modifiers.new(name="Drawer_Cut", type='BOOLEAN')
         bool_mod.operation = 'INTERSECT'
         bool_mod.object = cutter
-        bool_mod.solver = 'FAST'
+        bool_mod.solver = 'EXACT'
+        bool_mod.use_hole_tolerant = True
 
         context.view_layer.update()
         apply_modifiers_via_depsgraph(grid_obj, params['depsgraph'])
