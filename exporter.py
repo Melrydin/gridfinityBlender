@@ -73,10 +73,3 @@ def group_gridfinity_objects(objects):
             groups[key].append(obj)
 
     return groups
-
-
-def register():
-    bpy.utils.register_class(GRIDFINITY_OT_batch_export)
-
-def unregister():
-    bpy.utils.unregister_class(GRIDFINITY_OT_batch_export)

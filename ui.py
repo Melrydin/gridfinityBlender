@@ -78,9 +78,3 @@ class VIEW3D_PT_gridfinity_panel(bpy.types.Panel):
         box_export.label(text="Export Utilities", icon='EXPORT')
         box_export.prop(props, "export_path", text="Folder")
         box_export.operator("gridfinity.batch_export", text="Batch Export STL", icon='MESH_CUBE')
-
-def register():
-    bpy.utils.register_class(VIEW3D_PT_gridfinity_panel)
-
-def unregister():
-    bpy.utils.unregister_class(VIEW3D_PT_gridfinity_panel)

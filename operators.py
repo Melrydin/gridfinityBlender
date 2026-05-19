@@ -443,25 +443,3 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
 
         final_name = f"Gridfinity_Drawer_Grid_{int(drawer_x)}x{int(drawer_y)}"
         return self.finalize_object(context, grid_obj, final_name)
-
-
-def register():
-    bpy.utils.register_class(GRIDFINITY_OT_create_baseplate)
-    bpy.utils.register_class(GRIDFINITY_OT_create_bin)
-    bpy.utils.register_class(GRIDFINITY_OT_create_solid_bin)
-    bpy.utils.register_class(GRIDFINITY_OT_create_baseplate_with_bin)
-    bpy.utils.register_class(GRIDFINITY_OT_create_baseplate_with_solid_bin)
-    bpy.utils.register_class(GRIDFINITY_OT_create_stacking_lip_array)
-    bpy.utils.register_class(GRIDFINITY_OT_create_drawer_fitted_grid)
-    bpy.utils.register_class(GRIDFINITY_OT_create_lid)
-
-
-def unregister():
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_baseplate)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_bin)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_solid_bin)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_baseplate_with_bin)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_baseplate_with_solid_bin)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_stacking_lip_array)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_drawer_fitted_grid)
-    bpy.utils.unregister_class(GRIDFINITY_OT_create_lid)

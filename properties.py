@@ -109,11 +109,3 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         ],
         default='DEBOSSED'
     )
-
-def register():
-    bpy.utils.register_class(GridfinityProperties)
-    bpy.types.Scene.gridfinity = bpy.props.PointerProperty(type=GridfinityProperties)
-
-def unregister():
-    del bpy.types.Scene.gridfinity
-    bpy.utils.unregister_class(GridfinityProperties)
