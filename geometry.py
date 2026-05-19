@@ -286,12 +286,14 @@ def create_tab_text_object(params):
 
     total_height = GRIDFINITY_BASE_HEIGHT + (params['height_mm'] * 0.001)
     tab_top_z = total_height - 0.001
-
     center_z = tab_top_z
 
     depth_y = (params['ny'] * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     inner_front_y = -(depth_y / 2.0) + (params['thickness_mm'] * 0.001)
     center_y = inner_front_y + 0.0025
+    if params['bin_add_profile']:
+        center_z += -GRIDFINITY_BASE_HEIGHT
+        center_y += 0.0015
 
     curve = bpy.data.curves.new(type="FONT", name="LabelCurve")
     curve.body = params['label_text']
