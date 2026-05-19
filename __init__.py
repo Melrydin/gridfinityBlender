@@ -36,6 +36,12 @@ def register():
 
     # ui
     bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_panel)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_grid_settings)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_complete)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_drawer)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_lid)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_components)
+    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_export)
 
 def unregister():
     # properties
@@ -57,3 +63,9 @@ def unregister():
 
     # ui
     bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_panel)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_grid_settings)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_complete)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_drawer)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_lid)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_components)
+    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_export)
