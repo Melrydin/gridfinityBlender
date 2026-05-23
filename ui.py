@@ -1,6 +1,11 @@
 import bpy
 
 
+def setup_ui_layout(layout):
+    layout.use_property_split = True
+    layout.use_property_decorate = False
+
+
 class GRIDFINITY_PT_base:
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -10,6 +15,12 @@ class GRIDFINITY_PT_base:
     def poll(cls, context):
         return hasattr(context.scene, "gridfinity")
 
+    def draw_header(self, context):
+        pass
+
+    def draw(self, context):
+        pass
+
 
 class VIEW3D_PT_gridfinity_panel(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_label = "Gridfinity Generator"
@@ -17,6 +28,7 @@ class VIEW3D_PT_gridfinity_panel(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         layout.label(text="Create Gridfinity parts and exports", icon='PACKAGE')
 
 
@@ -28,21 +40,19 @@ class VIEW3D_PT_gridfinity_grid_settings(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         props = context.scene.gridfinity
 
-        layout.use_property_split = True
-        layout.use_property_decorate = False
+        column = layout.column(align=True)
 
-        col = layout.column(align=True)
+        column.prop(props, "x", text="Width X")
+        column.prop(props, "y", text="Depth Y")
 
-        col.prop(props, "x", text="Width X")
-        col.prop(props, "y", text="Depth Y")
+        column.separator(factor=0.5)
 
-        col.separator(factor=0.5)
-
-        col.prop(props, "use_magnets", text="Add Magnet Holders")
-        col.prop(props, "use_infill", text="Solid Baseplate Infill")
-        col.prop(props, "stackable_baseplate", text="Stackable Baseplate")
+        column.prop(props, "use_magnets", text="Add Magnet Holders")
+        column.prop(props, "use_infill", text="Solid Baseplate Infill")
+        column.prop(props, "stackable_baseplate", text="Stackable Baseplate")
 
 
 class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -53,25 +63,23 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         props = context.scene.gridfinity
 
-        layout.use_property_split = True
-        layout.use_property_decorate = False
+        column = layout.column(align=True)
 
-        col = layout.column(align=True)
-
-        col.prop(props, "use_official_height", text="Use Official 7mm Units")
+        column.prop(props, "use_official_height", text="Use Official 7mm Units")
 
         if props.use_official_height:
-            col.prop(props, "gridfinity_z", text="Z Units")
+            column.prop(props, "gridfinity_z", text="Z Units")
         else:
-            col.prop(props, "bin_height", text="Bin Height mm")
+            column.prop(props, "bin_height", text="Bin Height mm")
 
-        col.separator(factor=0.5)
+        column.separator(factor=0.5)
 
-        col.prop(props, "bin_wall_thickness", text="Wall Thickness mm")
-        col.prop(props, "bin_add_profile", text="Add Stacking Profile")
-        col.prop(props, "bin_add_label_tab", text="Add Label Tab")
+        column.prop(props, "bin_wall_thickness", text="Wall Thickness mm")
+        column.prop(props, "bin_add_profile", text="Add Stacking Profile")
+        column.prop(props, "bin_add_label_tab", text="Add Label Tab")
 
         if props.bin_add_label_tab:
             label_box = layout.box()
@@ -81,13 +89,13 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
 
         layout.separator(factor=0.5)
 
-        col = layout.column(align=True)
-        col.operator(
+        column = layout.column(align=True)
+        column.operator(
             "gridfinity.create_baseplate_with_bin",
             text="Baseplate + Hollow Bin",
             icon='PACKAGE'
         )
-        col.operator(
+        column.operator(
             "gridfinity.create_baseplate_with_solid_bin",
             text="Baseplate + Solid Bin",
             icon='CUBE'
@@ -103,14 +111,12 @@ class VIEW3D_PT_gridfinity_drawer(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         props = context.scene.gridfinity
 
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-
-        col = layout.column(align=True)
-        col.prop(props, "drawer_x", text="Max Drawer Width X")
-        col.prop(props, "drawer_y", text="Max Drawer Depth Y")
+        column = layout.column(align=True)
+        column.prop(props, "drawer_x", text="Max Drawer Width X")
+        column.prop(props, "drawer_y", text="Max Drawer Depth Y")
 
         layout.separator(factor=0.5)
 
@@ -130,15 +136,13 @@ class VIEW3D_PT_gridfinity_lid(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         props = context.scene.gridfinity
 
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-
-        col = layout.column(align=True)
-        col.prop(props, "lid_thickness", text="Lid Thickness mm")
-        col.prop(props, "lid_tolerance", text="Tolerance mm")
-        col.prop(props, "lid_add_profile", text="Add Stacking Profile")
+        column = layout.column(align=True)
+        column.prop(props, "lid_thickness", text="Lid Thickness mm")
+        column.prop(props, "lid_tolerance", text="Tolerance mm")
+        column.prop(props, "lid_add_profile", text="Add Stacking Profile")
 
         layout.separator(factor=0.5)
 
@@ -158,24 +162,25 @@ class VIEW3D_PT_gridfinity_components(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
 
-        col = layout.column(align=True)
-        col.operator(
+        column = layout.column(align=True)
+        column.operator(
             "gridfinity.create_baseplate",
             text="Baseplate Only",
             icon='MESH_GRID'
         )
-        col.operator(
+        column.operator(
             "gridfinity.create_stacking_lip_array",
             text="Stacking Lip Array",
             icon='MOD_ARRAY'
         )
-        col.operator(
+        column.operator(
             "gridfinity.create_bin",
             text="Hollow Bin Only",
             icon='PACKAGE'
         )
-        col.operator(
+        column.operator(
             "gridfinity.create_solid_bin",
             text="Solid Bin Only",
             icon='CUBE'
@@ -191,10 +196,8 @@ class VIEW3D_PT_gridfinity_export(GRIDFINITY_PT_base, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        setup_ui_layout(layout)
         props = context.scene.gridfinity
-
-        layout.use_property_split = True
-        layout.use_property_decorate = False
 
         layout.prop(props, "export_path", text="Folder")
 
