@@ -128,6 +128,7 @@ class GridfinityBaseOperator(bpy.types.Operator):
             'lid_thickness': props.lid_thickness,
             'bin_wall_thickness': props.bin_wall_thickness,
             'lid_tolerance': props.lid_tolerance,
+            'lid_add_profile': props.lid_add_profile,
             'stackable_baseplate': props.stackable_baseplate,
             'bin_add_label_tab': props.bin_add_label_tab,
             'label_text': props.label_text,
@@ -191,7 +192,7 @@ class GRIDFINITY_OT_create_lid(GridfinityBaseOperator):
             params['lid_tolerance']
         )
 
-        if params['bin_add_profile']:
+        if params['lid_add_profile']:
             bm_lid = geometry.apply_stacking_profile_to_lid(bm_lid)
 
         obj = create_object_from_bmesh("Gridfinity_Lid", bm_lid, context.collection)
