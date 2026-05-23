@@ -290,17 +290,20 @@ def create_tab_text_object(params):
 
     depth_y = (params['ny'] * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     inner_front_y = -(depth_y / 2.0) + (params['thickness_mm'] * 0.001)
-    center_y = inner_front_y + 0.0025
+    # Position the text slightly in front of the inner wall
+    text_offset_y = 0.0025
     if params['bin_add_profile']:
-        center_z += -GRIDFINITY_BASE_HEIGHT
-        center_y += 0.0015
+        center_z += -GRIDFINITY_BASE_HEIGHT  # Adjust Z for profile
+        text_offset_y += 0.0015  # Additional offset for profile
+    center_y = inner_front_y + text_offset_y
 
     curve = bpy.data.curves.new(type="FONT", name="LabelCurve")
     curve.body = params['label_text']
     curve.align_x = 'CENTER'
     curve.align_y = 'CENTER'
 
-    extrude_depth = min(0.6, params['thickness_mm'] * 0.5) * 0.001
+    # Extrude depth is half the wall thickness
+    extrude_depth = params['thickness_mm'] * 0.5 * 0.001
     curve.extrude = extrude_depth
 
     text_obj = bpy.data.objects.new("LabelObj_Temp", curve)
