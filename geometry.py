@@ -3,15 +3,59 @@ import os
 import mathutils
 import math
 import bpy
+from typing import List, Tuple, Dict, Optional, Union
 
+# Gridfinity-Constants
 GRIDFINITY_PITCH = 0.042
 GRIDFINITY_CLEARANCE = 0.0005
 GRIDFINITY_BASE_HEIGHT = 0.00475
 
+# Geometry-Constants
+BEVEL_OFFSET = 0.0075
+BEVEL_SEGMENTS = 16
+BEVEL_PROFILE = 0.5
+
+# Baseplate-Constants
+BASEPLATE_INSET_THICKNESS_1 = 0.00215
+BASEPLATE_INSET_THICKNESS_2 = 0.0018
+BASEPLATE_INSET_THICKNESS_3 = 0.0008
+
+# Magnet-Constants
+MAGNET_RADIUS = 0.00325
+MAGNET_DEPTH = 0.0034
+MAGNET_OFFSET_X = 0.013
+MAGNET_OFFSET_Y = 0.013
+
+# Bin-Constants
+BIN_INSET_THICKNESS = 0.0019
+BIN_INSET_DEPTH_1 = 0.0019
+BIN_INSET_DEPTH_2 = 0.0018
+BIN_INSET_DEPTH_3 = 0.0007
+BIN_DROP_HEIGHT = 0.00045
+BIN_PROFILE_DEPTH = 0.0044
+
+# Label-Tab-Constants
+LABEL_TAB_HEIGHT = 0.01
+LABEL_TAB_ANGLE_DEPTH = 0.006
+LABEL_TAB_SIDE_MARGIN = 0.004
+
+# Lid-Constants
+LID_PLUG_HEIGHT = 0.003
+LID_WALL_INSET = 0.0019
+LID_WALL_DEPTH_1 = 0.0019
+LID_WALL_DEPTH_2 = 0.0018
+LID_WALL_DEPTH_3 = 0.0007
+LID_DROP_HEIGHT = 0.00045
+LID_LIP_TOTAL_HEIGHT = 0.0044
+
+# Text Object Constants
+TEXT_SCALE_FACTOR = 0.005
+
+# Cache
 _GEOMETRY_CACHE = {}
 
 
-def create_baseplate_unit_mesh():
+def create_baseplate_unit_mesh() -> bmesh.types.BMesh:
     """
     Create a single Gridfinity baseplate unit bmesh restricted to 4.75mm height.
     """
@@ -26,9 +70,9 @@ def create_baseplate_unit_mesh():
     bmesh.ops.bevel(
         bm,
         geom=vertical_edges,
-        offset=0.0075,
-        segments=16,
-        profile=0.5,
+        offset=BEVEL_OFFSET,
+        segments=BEVEL_SEGMENTS,
+        profile=BEVEL_PROFILE,
         affect='EDGES'
     )
 
@@ -38,17 +82,17 @@ def create_baseplate_unit_mesh():
     bottom_face = min(bm.faces, key=lambda f: f.calc_center_median().z)
 
     if bottom_face:
-        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=0.00215)
+        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=BASEPLATE_INSET_THICKNESS_1)
         for vert in bottom_face.verts:
-            vert.co.z -= 0.00215
+            vert.co.z -= BASEPLATE_INSET_THICKNESS_1
 
         bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=0.00001)
         for vert in bottom_face.verts:
-            vert.co.z -= 0.0018
+            vert.co.z -= BASEPLATE_INSET_THICKNESS_2
 
-        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=0.0008)
+        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=BASEPLATE_INSET_THICKNESS_3)
         for vert in bottom_face.verts:
-            vert.co.z -= 0.0008
+            vert.co.z -= BASEPLATE_INSET_THICKNESS_3
 
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005)
 
@@ -62,21 +106,21 @@ def create_baseplate_unit_mesh():
     return bm
 
 
-def create_magnet_cutter():
+def create_magnet_cutter() -> bmesh.types.BMesh:
     """
     Creates the cutter bmesh for the magnet holes.
     """
     c_bm = bmesh.new()
-    offsets = [(0.013, 0.013), (0.013, -0.013), (-0.013, 0.013), (-0.013, -0.013)]
+    offsets = [(MAGNET_OFFSET_X, MAGNET_OFFSET_Y), (MAGNET_OFFSET_X, -MAGNET_OFFSET_Y), (-MAGNET_OFFSET_X, MAGNET_OFFSET_Y), (-MAGNET_OFFSET_X, -MAGNET_OFFSET_Y)]
 
     for ox, oy in offsets:
-        mag = bmesh.ops.create_cone(c_bm, cap_ends=True, cap_tris=False, segments=64, radius1=0.00325, radius2=0.00325, depth=0.0034)
+        mag = bmesh.ops.create_cone(c_bm, cap_ends=True, cap_tris=False, segments=64, radius1=MAGNET_RADIUS, radius2=MAGNET_RADIUS, depth=MAGNET_DEPTH)
         bmesh.ops.translate(c_bm, vec=(ox, oy, 0.0007), verts=mag['verts'])
 
     return c_bm
 
 
-def create_bin_mesh(nx, ny, height_mm, thickness_mm, add_profile=False, add_label_tab=False):
+def create_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False, add_label_tab: bool = False) -> bmesh.types.BMesh:
     """
     Create a hollow Gridfinity bin bmesh.
     """
@@ -92,7 +136,7 @@ def create_bin_mesh(nx, ny, height_mm, thickness_mm, add_profile=False, add_labe
     return bm
 
 
-def create_solid_bin_mesh(nx, ny, height_mm, thickness_mm, add_profile=False):
+def create_solid_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False) -> bmesh.types.BMesh:
     """
     Create a solid Gridfinity bin bmesh.
     """
@@ -107,7 +151,7 @@ def create_solid_bin_mesh(nx, ny, height_mm, thickness_mm, add_profile=False):
     return bm
 
 
-def _create_base_bin_geometry(nx, ny, height_mm):
+def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> Tuple[bmesh.types.BMesh, float]:
     width = (nx * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     depth = (ny * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     height = height_mm * 0.001
@@ -125,9 +169,9 @@ def _create_base_bin_geometry(nx, ny, height_mm):
     bmesh.ops.bevel(
         bm,
         geom=vertical_edges,
-        offset=0.0075,
-        segments=16,
-        profile=0.5,
+        offset=BEVEL_OFFSET,
+        segments=BEVEL_SEGMENTS,
+        profile=BEVEL_PROFILE,
         affect='EDGES'
     )
 
@@ -137,7 +181,7 @@ def _create_base_bin_geometry(nx, ny, height_mm):
     return bm, height
 
 
-def _apply_top_inset_and_bevel(bm, thickness, extrude_depth, add_profile):
+def _apply_top_inset_and_bevel(bm: bmesh.types.BMesh, thickness: float, extrude_depth: float, add_profile: bool) -> None:
     top_face = max(bm.faces, key=lambda f: f.calc_center_median().z)
 
     if add_profile:
@@ -165,7 +209,7 @@ def _apply_top_inset_and_bevel(bm, thickness, extrude_depth, add_profile):
             geom=inner_bottom_edges,
             offset=0.001,
             segments=8,
-            profile=0.5,
+            profile=BEVEL_PROFILE,
             affect='EDGES'
         )
 
@@ -185,26 +229,26 @@ def _apply_top_inset_and_bevel(bm, thickness, extrude_depth, add_profile):
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-def _apply_bin_top_profile(bm, top_face):
+def _apply_bin_top_profile(bm: bmesh.types.BMesh, top_face: bmesh.types.BMFace) -> Tuple[bmesh.types.BMFace, float]:
     """
     Creates the stacking lip profile on the top face of the bin.
     Returns the inner face and the Z depth of the profile.
     """
 
-    bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.0019, depth=0.0019)
+    bmesh.ops.inset_region(bm, faces=[top_face], thickness=BIN_INSET_THICKNESS, depth=BIN_INSET_DEPTH_1)
 
-    bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.0, depth=0.0018)
+    bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.0, depth=BIN_INSET_DEPTH_2)
 
-    bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.0007, depth=0.0007)
+    bmesh.ops.inset_region(bm, faces=[top_face], thickness=BIN_INSET_DEPTH_3, depth=BIN_INSET_DEPTH_3)
 
     extrude_drop = bmesh.ops.extrude_face_region(bm, geom=[top_face])
     drop_verts = [elem for elem in extrude_drop['geom'] if isinstance(elem, bmesh.types.BMVert)]
-    bmesh.ops.translate(bm, vec=(0.0, 0.0, -0.00045), verts=drop_verts)
+    bmesh.ops.translate(bm, vec=(0.0, 0.0, -BIN_DROP_HEIGHT), verts=drop_verts)
 
-    profile_depth = 0.0044
+    profile_depth = BIN_PROFILE_DEPTH
     return top_face, profile_depth
 
-def _apply_label_tab(bm):
+def _apply_label_tab(bm: bmesh.types.BMesh) -> None:
     """
     Creates an angled label tab strictly on the inner front wall of the bin
     with triangular tapered top corners.
@@ -226,8 +270,8 @@ def _apply_label_tab(bm):
     cavity_top_z = max(v.co.z for v in main_front_face.verts)
     cavity_bottom_z = min(v.co.z for v in main_front_face.verts)
 
-    tab_height = 0.01
-    tab_angle_depth = 0.006
+    tab_height = LABEL_TAB_HEIGHT
+    tab_angle_depth = LABEL_TAB_ANGLE_DEPTH
 
     tab_top_z = cavity_top_z - 0.001
     tab_bottom_z = tab_top_z - tab_height
@@ -267,7 +311,7 @@ def _apply_label_tab(bm):
 
     min_x = min(v.co.x for v in extruded_verts)
     max_x = max(v.co.x for v in extruded_verts)
-    side_margin = 0.004
+    side_margin = LABEL_TAB_SIDE_MARGIN
 
     left_top_verts = [v for v in extruded_verts if abs(v.co.x - min_x) < 0.0005 and v not in bottom_verts]
     right_top_verts = [v for v in extruded_verts if abs(v.co.x - max_x) < 0.0005 and v not in bottom_verts]
@@ -278,7 +322,7 @@ def _apply_label_tab(bm):
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-def create_tab_text_object(params):
+def create_tab_text_object(params: Dict[str, Union[int, float, str, bool]]) -> bpy.types.Object:
     """
     Creates a text curve object positioned and rotated for the label tab.
     Does not link to the scene or evaluate modifiers.
@@ -309,12 +353,12 @@ def create_tab_text_object(params):
     text_obj = bpy.data.objects.new("LabelObj_Temp", curve)
     text_obj.location = (0.0, center_y, center_z)
 
-    text_obj.scale = (0.005, 0.005, 1.0)
+    text_obj.scale = (TEXT_SCALE_FACTOR, TEXT_SCALE_FACTOR, 1.0)
     text_obj.rotation_euler = (0.0, 0.0, math.radians(180))
 
     return text_obj
 
-def create_lid_mesh(nx, ny, thickness_mm, wall_thickness_mm, tolerance_mm):
+def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: float, tolerance_mm: float) -> bmesh.types.BMesh:
     """
     Create a Gridfinity lid base and extrude the inner alignment plug.
     """
@@ -323,7 +367,7 @@ def create_lid_mesh(nx, ny, thickness_mm, wall_thickness_mm, tolerance_mm):
     width = (nx * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     depth = (ny * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     thickness = thickness_mm * 0.001
-    plug_height = 0.003
+    plug_height = LID_PLUG_HEIGHT
 
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=(width, depth, thickness), verts=bm.verts)
@@ -336,9 +380,9 @@ def create_lid_mesh(nx, ny, thickness_mm, wall_thickness_mm, tolerance_mm):
     bmesh.ops.bevel(
         bm,
         geom=vertical_edges,
-        offset=0.0075,
-        segments=16,
-        profile=0.5,
+        offset=BEVEL_OFFSET,
+        segments=BEVEL_SEGMENTS,
+        profile=BEVEL_PROFILE,
         affect='EDGES'
     )
 
@@ -360,7 +404,7 @@ def create_lid_mesh(nx, ny, thickness_mm, wall_thickness_mm, tolerance_mm):
 
     return bm
 
-def apply_stacking_profile_to_lid(bm):
+def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
     """
     Extends the top face of the lid upwards and extrudes the
     Gridfinity negative profile cavity into it.
@@ -369,7 +413,7 @@ def apply_stacking_profile_to_lid(bm):
 
     top_face = max(bm.faces, key=lambda f: f.calc_center_median().z)
 
-    lip_total_height = 0.0044
+    lip_total_height = LID_LIP_TOTAL_HEIGHT
     extrude_up = bmesh.ops.extrude_face_region(bm, geom=[top_face])
     top_verts = [elem for elem in extrude_up['geom'] if isinstance(elem, bmesh.types.BMVert)]
     bmesh.ops.translate(bm, vec=(0.0, 0.0, lip_total_height), verts=top_verts)
@@ -383,15 +427,15 @@ def apply_stacking_profile_to_lid(bm):
     if not current_top_face:
         return bm
 
-    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=0.0019, depth=-0.0019)
+    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=LID_WALL_INSET, depth=-LID_WALL_DEPTH_1)
 
-    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=0.0, depth=-0.0018)
+    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=0.0, depth=-LID_WALL_DEPTH_2)
 
-    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=0.0007, depth=-0.0007)
+    bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=LID_WALL_DEPTH_3, depth=-LID_WALL_DEPTH_3)
 
     extrude_drop = bmesh.ops.extrude_face_region(bm, geom=[current_top_face])
     drop_verts = [elem for elem in extrude_drop['geom'] if isinstance(elem, bmesh.types.BMVert)]
-    bmesh.ops.translate(bm, vec=(0.0, 0.0, -0.00045), verts=drop_verts)
+    bmesh.ops.translate(bm, vec=(0.0, 0.0, -LID_DROP_HEIGHT), verts=drop_verts)
 
     bm.verts.ensure_lookup_table()
     bm.edges.ensure_lookup_table()
@@ -400,7 +444,7 @@ def apply_stacking_profile_to_lid(bm):
 
     return bm
 
-def generate_lip_array(nx, ny, use_magnets, use_infill, stackable_baseplate):
+def generate_lip_array(nx: int, ny: int, use_magnets: bool, use_infill: bool, stackable_baseplate: bool) -> Tuple[List[Tuple[float, float, float]], List[List[int]]]:
     """
     Generates the merged lip array purely via data structures and matrix math.
     Uses highly optimized list comprehensions and a separate cache function.
@@ -445,7 +489,7 @@ def generate_lip_array(nx, ny, use_magnets, use_infill, stackable_baseplate):
 
     return all_verts, all_faces
 
-def load_reference_object(object_name):
+def load_reference_object(object_name: str) -> bpy.types.Object:
     """
     Appends geometry safely from the internal geometry.blend file using bpy.data.libraries.
     Raises exceptions instead of returning None on failure.
@@ -467,7 +511,7 @@ def load_reference_object(object_name):
 
     return data_to.objects[0]
 
-def get_cached_geometry(use_magnets, use_infill, stackable_baseplate):
+def get_cached_geometry(use_magnets: bool, use_infill: bool, stackable_baseplate: bool) -> Dict[Tuple[bool, bool, bool], Tuple[List[Tuple[float, float, float]], List[List[int]]]]:
     """
     Retrieves precalculated geometry from the cache or generates it if missing.
     Handles all Blender API interactions and disk I/O.
