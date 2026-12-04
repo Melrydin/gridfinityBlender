@@ -3,6 +3,7 @@ import os
 import re
 import logging
 from typing import List, Tuple, Dict, Set
+from .print_bed import BASEPLATE_MM_EXPORT, METERS_TO_MM
 
 
 # Setup logging
@@ -29,13 +30,19 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
                 return {'CANCELLED'}
 
             # Collect and group gridfinity objects
-            groups = self.collect_gridfinity_objects(context.view_layer.objects)
+            objects = [obj for obj in context.view_layer.objects if is_gridfinity_object(obj)]
+            visible = [obj for obj in objects if obj.visible_get(view_layer=context.view_layer)]
+            groups = self.collect_gridfinity_objects(visible)
             if not groups:
-                self.report({'WARNING'}, "No Gridfinity mesh objects found")
+                self.report({'WARNING'}, "No visible Gridfinity mesh objects found")
                 return {'CANCELLED'}
+            if len(visible) < len(objects):
+                self.report({'WARNING'}, f"Skipped {len(objects) - len(visible)} hidden Gridfinity objects")
 
             # Export all groups
             exported_count = self.export_groups(context, groups, export_path)
+            if exported_count != len(groups):
+                return {'CANCELLED'}
 
             self.report({'INFO'}, f"Successfully exported {exported_count} STL files")
             logger.info(f"Successfully exported {exported_count} STL files")
@@ -87,6 +94,8 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
             for key, objs in sorted(groups.items()):
                 # Select objects for export
                 bpy.ops.object.select_all(action='DESELECT')
+                for obj in objs:
+                    obj.select_set(True)
 
                 # Determine export name based on object names
                 export_name = self.prepare_export_name(objs)
@@ -98,25 +107,29 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
                 # Set active object for export (required by some exporters)
                 view_layer.objects.active = objs[0]
                 full_filepath = os.path.join(export_path, filename)
+                scale = METERS_TO_MM if any(obj.get(BASEPLATE_MM_EXPORT) for obj in objs) else 1.0
 
                 # Export using appropriate method based on Blender version
                 if hasattr(bpy.ops.wm, "stl_export"):
-                    bpy.ops.wm.stl_export(
+                    result = bpy.ops.wm.stl_export(
                         filepath=full_filepath,
-                        export_selected_objects=True
+                        export_selected_objects=True,
+                        global_scale=scale,
                     )
                 else:
-                    bpy.ops.export_mesh.stl(
+                    result = bpy.ops.export_mesh.stl(
                         filepath=full_filepath,
-                        use_selection=True
+                        use_selection=True,
+                        global_scale=scale,
                     )
 
+                if 'FINISHED' not in result:
+                    raise RuntimeError(f"STL export was cancelled for {export_name}")
                 exported_count += 1
 
         except Exception as e:
             logger.error(f"Error exporting group at {key}: {str(e)}")
             self.report({'ERROR'}, f"Failed to export group at {key}: {str(e)}")
-            # Continue with remaining groups rather than failing completely
 
         finally:
             # Restore original selection and active object
@@ -163,7 +176,12 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
             filename = f"{export_name}{EXPORT_FILE_EXTENSION}"
 
             if filename in used_filenames:
-                filename = f"{export_name}_{key[0]}_{key[1]}{EXPORT_FILE_EXTENSION}"
+                stem = f"{export_name}_{key[0]}_{key[1]}"
+                filename = f"{stem}{EXPORT_FILE_EXTENSION}"
+                counter = 2
+                while filename in used_filenames:
+                    filename = f"{stem}_{counter}{EXPORT_FILE_EXTENSION}"
+                    counter += 1
 
             return filename
 
@@ -198,7 +216,8 @@ def group_gridfinity_objects(objects):
         for obj in objects:
             if obj.type == 'MESH' and obj.name.lower().startswith("gridfinity"):
                 world_loc = obj.matrix_world.to_translation()
-                key = (round(world_loc.x, 2), round(world_loc.y, 2))
+                part_name = obj.name if obj.get(BASEPLATE_MM_EXPORT) else ""
+                key = (round(world_loc.x, 2), round(world_loc.y, 2), part_name)
 
                 if key not in groups:
                     groups[key] = []

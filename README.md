@@ -98,6 +98,7 @@ The intelligent fitting system automatically:
 
 2. **Set Your Dimensions**
    - Enter **Grid Size** (number of 42mm units in X and Y)
+   - Enter the usable **Print Bed X** and **Print Bed Y** dimensions in millimeters (defaults to 220 × 220 mm).
    - Customize **Bin Height** and **Wall Thickness** (millimeters)
    - Optionally set **Drawer Constraints** for fitted generation
 
@@ -105,6 +106,10 @@ The intelligent fitting system automatically:
    - Select your desired generation mode
    - Click the corresponding button
    - Generated objects appear in the viewport
+
+   Baseplates that exceed the print bed are split at 42 mm grid lines and stay
+   in their assembled positions in Blender. **Batch Export STL** writes each
+   visible baseplate part to its own STL file in millimeter scale.
 
 ### Workflow Examples
 

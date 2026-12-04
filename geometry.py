@@ -9,6 +9,7 @@ from typing import List, Tuple, Dict, Optional, Union
 GRIDFINITY_PITCH = 0.042
 GRIDFINITY_CLEARANCE = 0.0005
 GRIDFINITY_BASE_HEIGHT = 0.00475
+BASEPLATE_JOIN_HEIGHT = 0.0004
 
 # Geometry-Constants
 BEVEL_OFFSET = 0.0075
@@ -64,8 +65,8 @@ def create_baseplate_unit_mesh() -> bmesh.types.BMesh:
 
     vertical_edges = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 0.5]
 
-    bmesh.ops.scale(bm, vec=(GRIDFINITY_PITCH, GRIDFINITY_PITCH, 0.00001), verts=bm.verts)
-    bmesh.ops.translate(bm, vec=(0.0, 0.0, 0.0), verts=bm.verts)
+    # Give adjacent cells a shared side wall instead of a zero-thickness edge.
+    bmesh.ops.scale(bm, vec=(GRIDFINITY_PITCH, GRIDFINITY_PITCH, BASEPLATE_JOIN_HEIGHT), verts=bm.verts)
 
     bmesh.ops.bevel(
         bm,
@@ -84,7 +85,7 @@ def create_baseplate_unit_mesh() -> bmesh.types.BMesh:
     if bottom_face:
         bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=BASEPLATE_INSET_THICKNESS_1)
         for vert in bottom_face.verts:
-            vert.co.z -= BASEPLATE_INSET_THICKNESS_1
+            vert.co.z -= BASEPLATE_INSET_THICKNESS_1 - BASEPLATE_JOIN_HEIGHT
 
         bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=0.00001)
         for vert in bottom_face.verts:
@@ -99,11 +100,64 @@ def create_baseplate_unit_mesh() -> bmesh.types.BMesh:
     min_z = min(v.co.z for v in bm.verts)
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -min_z), verts=bm.verts)
 
-    center_x = sum(v.co.x for v in bm.verts) / len(bm.verts)
-    center_y = sum(v.co.y for v in bm.verts) / len(bm.verts)
-    bmesh.ops.translate(bm, vec=(-center_x, -center_y, 0.0), verts=bm.verts)
-
     return bm
+
+
+def tile_baseplate_mesh(unit: bpy.types.Mesh, columns: range, rows: range) -> bmesh.types.BMesh:
+    """Tile a closed cell by dropping its shared walls before welding."""
+    vertices = [tuple(vertex.co) for vertex in unit.vertices]
+    half_pitch = GRIDFINITY_PITCH / 2
+    sides = ((0, -half_pitch), (0, half_pitch), (1, -half_pitch), (1, half_pitch))
+    faces = []
+    for polygon in unit.polygons:
+        indices = tuple(polygon.vertices)
+        side = next(
+            (i for i, (axis, limit) in enumerate(sides)
+             if all(abs(vertices[index][axis] - limit) < 0.000001 for index in indices)),
+            None,
+        )
+        faces.append((indices, side))
+
+    bm = bmesh.new()
+    for x in columns:
+        for y in rows:
+            neighbors = (x > columns.start, x + 1 < columns.stop,
+                         y > rows.start, y + 1 < rows.stop)
+            tile = [bm.verts.new((vx + x * GRIDFINITY_PITCH, vy + y * GRIDFINITY_PITCH, vz))
+                    for vx, vy, vz in vertices]
+            for indices, side in faces:
+                if side is None or not neighbors[side]:
+                    bm.faces.new([tile[i] for i in indices])
+
+    bmesh.ops.remove_doubles(bm, verts=[vert for vert in bm.verts if vert.is_boundary], dist=0.000001)
+    return bm
+
+
+def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
+    # Only join the reference pieces at their open edges. Nearby profile
+    # vertices belong to different surfaces and must keep their positions.
+    bmesh.ops.remove_doubles(bm, verts=[vert for vert in bm.verts if vert.is_boundary], dist=0.0001)
+
+    # Some magnet reference pieces have a midpoint on one side of a seam.
+    # Split the opposite edge and weld the T-junction within the seam tolerance.
+    remaining = [edge for edge in bm.edges if edge.is_boundary]
+    lengths = sorted(remaining, key=lambda edge: edge.calc_length(), reverse=True)
+    for edge in lengths:
+        if not edge.is_valid or not edge.is_boundary:
+            continue
+        start, end = edge.verts
+        for adjacent in start.link_edges:
+            if adjacent == edge or not adjacent.is_boundary:
+                continue
+            midpoint = adjacent.other_vert(start)
+            if not any(other.is_boundary and other.other_vert(midpoint) == end
+                       for other in midpoint.link_edges):
+                continue
+            position, factor = mathutils.geometry.intersect_point_line(midpoint.co, start.co, end.co)
+            if 0 < factor < 1 and (position - midpoint.co).length <= 0.0001:
+                _, split = bmesh.utils.edge_split(edge, start, factor)
+                bmesh.ops.weld_verts(bm, targetmap={midpoint: split})
+                break
 
 
 def create_magnet_cutter() -> bmesh.types.BMesh:

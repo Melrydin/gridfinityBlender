@@ -15,6 +15,20 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         min=1,
         max=50
     )
+    print_bed_x: bpy.props.FloatProperty(
+        name="Print Bed X",
+        description="Usable print bed width in millimeters",
+        default=220.0,
+        min=0.01,
+        precision=2
+    )
+    print_bed_y: bpy.props.FloatProperty(
+        name="Print Bed Y",
+        description="Usable print bed depth in millimeters",
+        default=220.0,
+        min=0.01,
+        precision=2
+    )
     bin_height: bpy.props.FloatProperty(
         name="Bin Height mm",
         description="Total height of the bin in millimeters",

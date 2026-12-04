@@ -1,7 +1,7 @@
 import bpy
 import bmesh
 import mathutils
-from . import geometry
+from . import geometry, print_bed
 
 
 def create_object_from_bmesh(name, bm, collection):
@@ -25,27 +25,7 @@ def apply_modifiers_via_depsgraph(obj, depsgraph):
     bpy.data.meshes.remove(old_mesh)
 
 
-def setup_array_modifiers(obj, nx, ny):
-    if nx > 1:
-        mod_x = obj.modifiers.new(name="Array_X", type='ARRAY')
-        mod_x.count = nx
-        mod_x.use_relative_offset = False
-        mod_x.use_constant_offset = True
-        mod_x.constant_offset_displace = (geometry.GRIDFINITY_PITCH, 0.0, 0.0)
-        mod_x.use_merge_vertices = True
-        mod_x.merge_threshold = 0.0001
-
-    if ny > 1:
-        mod_y = obj.modifiers.new(name="Array_Y", type='ARRAY')
-        mod_y.count = ny
-        mod_y.use_relative_offset = False
-        mod_y.use_constant_offset = True
-        mod_y.constant_offset_displace = (0.0, geometry.GRIDFINITY_PITCH, 0.0)
-        mod_y.use_merge_vertices = True
-        mod_y.merge_threshold = 0.0001
-
-
-def center_origin_to_bounds(obj):
+def center_origin_to_bounds(obj, assembly_center=None):
     mesh = obj.data
     if not mesh.vertices:
         return
@@ -64,7 +44,43 @@ def center_origin_to_bounds(obj):
         v.co -= center
 
     mesh.update()
-    obj.location = (0.0, 0.0, min_z)
+    if assembly_center is None:
+        obj.location = (0.0, 0.0, min_z)
+    else:
+        obj.location = (center_x - assembly_center[0], center_y - assembly_center[1], min_z)
+
+
+def remove_mesh_object(obj):
+    mesh = obj.data
+    bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.meshes.remove(mesh)
+
+
+def create_lip_grid_object(context, params, nx, ny, name):
+    verts, faces = geometry.generate_lip_array(
+        nx, ny, params['use_magnets'], params['use_infill'], params['stackable_baseplate']
+    )
+    if not verts:
+        raise ValueError("Failed to generate lip array geometry.")
+
+    mesh = bpy.data.meshes.new(f"{name}_Mesh")
+    bm = bmesh.new()
+    try:
+        mesh.from_pydata(verts, [], faces)
+        bm.from_mesh(mesh)
+        geometry.stitch_lip_array(bm)
+        # The reference pieces contain non-planar faces around the magnet
+        # pockets. Triangulate before exact Boolean cuts to keep them closed.
+        bmesh.ops.triangulate(bm, faces=list(bm.faces))
+        bm.to_mesh(mesh)
+    except Exception:
+        bpy.data.meshes.remove(mesh)
+        raise
+    finally:
+        bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    context.collection.objects.link(obj)
+    return obj
 
 
 def apply_tab_label(context, target_obj, params):
@@ -123,7 +139,6 @@ class GridfinityBaseOperator(bpy.types.Operator):
             'thickness_mm': props.bin_wall_thickness,
             'use_magnets': props.use_magnets,
             'use_infill': props.use_infill,
-            'depsgraph': context.evaluated_depsgraph_get(),
             'bin_add_profile': props.bin_add_profile,
             'lid_thickness': props.lid_thickness,
             'bin_wall_thickness': props.bin_wall_thickness,
@@ -142,9 +157,53 @@ class GridfinityBaseOperator(bpy.types.Operator):
         center_origin_to_bounds(obj)
         return {'FINISHED'}
 
-    def generate_processed_baseplate(self, context, params):
+    def finalize_baseplate(self, context, obj, name, grid_size=None):
+        try:
+            limits = print_bed.print_bed_limits(context)
+            bounds = print_bed.mesh_bounds(obj.data)
+            if grid_size is None:
+                segments = print_bed.split_for_print_bed(context, obj, bounds, limits)
+            else:
+                # The unit mesh is already in its final profile, including
+                # optional magnet pockets. Tiling translates it by exact pitch.
+                for axis, cells in enumerate(grid_size):
+                    lower, upper = bounds[axis]
+                    bounds[axis] = (lower, upper + (cells - 1) * geometry.GRIDFINITY_PITCH)
+                segments = print_bed.tile_for_print_bed(obj, grid_size, bounds, limits)
+        except ValueError as error:
+            remove_mesh_object(obj)
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        except Exception:
+            remove_mesh_object(obj)
+            raise
+
+        if not segments:
+            obj[print_bed.BASEPLATE_MM_EXPORT] = True
+            return self.finalize_object(context, obj, name)
+
+        center = tuple((lower + upper) / 2 for lower, upper in bounds[:2])
+        remove_mesh_object(obj)
+        for column, row, mesh in segments:
+            part = bpy.data.objects.new(f"{name}_Part_{column}_{row}", mesh)
+            context.collection.objects.link(part)
+            part[print_bed.BASEPLATE_MM_EXPORT] = True
+            center_origin_to_bounds(part, center)
+        width, depth = ((upper - lower) * print_bed.METERS_TO_MM for lower, upper in bounds[:2])
+        self.report(
+            {'INFO'},
+            f"Baseplate ({width:.2f} × {depth:.2f} mm) exceeds the print bed. "
+            f"Created {len(segments)} printable parts.",
+        )
+        return {'FINISHED'}
+
+    def create_print_bed_baseplate(self, context, params):
+        obj = self.generate_baseplate_unit(context, params)
+        nx, ny = params['nx'], params['ny']
+        return self.finalize_baseplate(context, obj, f"Gridfinity_Baseplate_{nx}x{ny}", (nx, ny))
+
+    def generate_baseplate_unit(self, context, params):
         collection = context.collection
-        depsgraph = params['depsgraph']
 
         bm_base = geometry.create_baseplate_unit_mesh()
         obj = create_object_from_bmesh("Gridfinity_Baseplate", bm_base, collection)
@@ -158,20 +217,14 @@ class GridfinityBaseOperator(bpy.types.Operator):
             bool_mod.object = cutter_obj
             bool_mod.solver = 'EXACT'
 
-            context.view_layer.update()
-            depsgraph = context.evaluated_depsgraph_get()
-
-            apply_modifiers_via_depsgraph(obj, depsgraph)
-
-            bpy.data.objects.remove(cutter_obj, do_unlink=True)
-
-        setup_array_modifiers(obj, params['nx'], params['ny'])
-
-        if params['nx'] > 1 or params['ny'] > 1:
-            context.view_layer.update()
-            depsgraph = context.evaluated_depsgraph_get()
-
-            apply_modifiers_via_depsgraph(obj, depsgraph)
+            try:
+                context.view_layer.update()
+                apply_modifiers_via_depsgraph(obj, context.evaluated_depsgraph_get())
+            except Exception:
+                remove_mesh_object(obj)
+                raise
+            finally:
+                remove_mesh_object(cutter_obj)
 
         return obj
 
@@ -262,13 +315,7 @@ class GRIDFINITY_OT_create_baseplate(GridfinityBaseOperator):
 
     def execute(self, context):
         params = self.get_base_params(context)
-
-        obj = self.generate_processed_baseplate(context, params)
-
-        self.report({'INFO'}, "Gridfinity baseplate created with exactly 4.75mm height.")
-
-        final_name = f"Gridfinity_Baseplate_{params['nx']}x{params['ny']}"
-        return self.finalize_object(context, obj, final_name)
+        return self.create_print_bed_baseplate(context, params)
 
 
 class GRIDFINITY_OT_create_baseplate_with_bin(GridfinityBaseOperator):
@@ -279,8 +326,8 @@ class GRIDFINITY_OT_create_baseplate_with_bin(GridfinityBaseOperator):
     def execute(self, context):
         params = self.get_base_params(context)
 
-        baseplate_obj = self.generate_processed_baseplate(context, params)
-        self.finalize_object(context, baseplate_obj, f"Gridfinity_Baseplate_{params['nx']}x{params['ny']}")
+        if self.create_print_bed_baseplate(context, params) == {'CANCELLED'}:
+            return {'CANCELLED'}
 
         bm_bin = geometry.create_bin_mesh(
             params['nx'],
@@ -310,8 +357,8 @@ class GRIDFINITY_OT_create_baseplate_with_solid_bin(GridfinityBaseOperator):
     def execute(self, context):
         params = self.get_base_params(context)
 
-        baseplate_obj = self.generate_processed_baseplate(context, params)
-        self.finalize_object(context, baseplate_obj, f"Gridfinity_Baseplate_{params['nx']}x{params['ny']}")
+        if self.create_print_bed_baseplate(context, params) == {'CANCELLED'}:
+            return {'CANCELLED'}
 
         bm_bin = geometry.create_solid_bin_mesh(
             params['nx'],
@@ -338,34 +385,15 @@ class GRIDFINITY_OT_create_stacking_lip_array(GridfinityBaseOperator):
         params = self.get_base_params(context)
         nx = params['nx']
         ny = params['ny']
+        name = f"Gridfinity_Lip_Array_{nx}x{ny}"
 
         try:
-            verts, faces = geometry.generate_lip_array(nx, ny, params['use_magnets'], params['use_infill'], params['stackable_baseplate'])
+            obj = create_lip_grid_object(context, params, nx, ny, name)
         except Exception as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
 
-        if not verts:
-            self.report({'ERROR'}, "Failed to generate lip array geometry")
-            return {'CANCELLED'}
-
-        mesh = bpy.data.meshes.new(f"Gridfinity_Lip_Array_{nx}x{ny}_Mesh")
-        mesh.from_pydata(verts, [], faces)
-        mesh.update()
-
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
-        bm.to_mesh(mesh)
-        bm.free()
-
-        final_obj = bpy.data.objects.new(f"Gridfinity_Lip_Array_{nx}x{ny}", mesh)
-        context.collection.objects.link(final_obj)
-
-        self.report({'INFO'}, f"Merged array {nx}x{ny} generated successfully")
-
-        final_name = f"Gridfinity_Lip_Array_{nx}x{ny}"
-        return self.finalize_object(context, final_obj, final_name)
+        return self.finalize_baseplate(context, obj, name)
 
 
 class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
@@ -386,27 +414,10 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
         ny = int((drawer_y / pitch_mm) + 1)
 
         try:
-            verts, faces = geometry.generate_lip_array(nx, ny, params['use_magnets'], params['use_infill'], params['stackable_baseplate'])
+            grid_obj = create_lip_grid_object(context, params, nx, ny, "Gridfinity_Drawer_Grid")
         except Exception as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-
-        if not verts:
-            self.report({'ERROR'}, "Array generation failed")
-            return {'CANCELLED'}
-
-        mesh = bpy.data.meshes.new(f"Gridfinity_Drawer_Grid_Mesh")
-        mesh.from_pydata(verts, [], faces)
-        mesh.update()
-
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0001)
-        bm.to_mesh(mesh)
-        bm.free()
-
-        grid_obj = bpy.data.objects.new("Gridfinity_Drawer_Grid", mesh)
-        context.collection.objects.link(grid_obj)
 
         cutter_mesh = bpy.data.meshes.new("Drawer_Cutter_Mesh")
         cutter = bpy.data.objects.new("Drawer_Cutter_Temp", cutter_mesh)
@@ -434,13 +445,14 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
         bool_mod.solver = 'EXACT'
         bool_mod.use_hole_tolerant = True
 
-        context.view_layer.update()
-        apply_modifiers_via_depsgraph(grid_obj, params['depsgraph'])
-
-        bpy.data.objects.remove(cutter, do_unlink=True)
-        bpy.data.meshes.remove(cutter_mesh)
-
-        self.report({'INFO'}, f"Grid fitted to {int(drawer_x)}mm x {int(drawer_y)}mm")
+        try:
+            context.view_layer.update()
+            apply_modifiers_via_depsgraph(grid_obj, context.evaluated_depsgraph_get())
+        except Exception:
+            remove_mesh_object(grid_obj)
+            raise
+        finally:
+            remove_mesh_object(cutter)
 
         final_name = f"Gridfinity_Drawer_Grid_{int(drawer_x)}x{int(drawer_y)}"
-        return self.finalize_object(context, grid_obj, final_name)
+        return self.finalize_baseplate(context, grid_obj, final_name)

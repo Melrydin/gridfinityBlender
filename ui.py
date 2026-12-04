@@ -50,6 +50,11 @@ class VIEW3D_PT_gridfinity_grid_settings(GRIDFINITY_PT_base, bpy.types.Panel):
 
         column.separator(factor=0.5)
 
+        column.prop(props, "print_bed_x", text="Print Bed X (mm)")
+        column.prop(props, "print_bed_y", text="Print Bed Y (mm)")
+
+        column.separator(factor=0.5)
+
         column.prop(props, "use_magnets", text="Add Magnet Holders")
         column.prop(props, "use_infill", text="Solid Baseplate Infill")
         column.prop(props, "stackable_baseplate", text="Stackable Baseplate")
