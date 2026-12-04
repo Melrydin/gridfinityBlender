@@ -145,10 +145,21 @@ class GridfinityBaseOperator(bpy.types.Operator):
             'lid_tolerance': props.lid_tolerance,
             'lid_add_profile': props.lid_add_profile,
             'stackable_baseplate': props.stackable_baseplate,
+            'use_scoop': props.use_scoop,
             'bin_add_label_tab': props.bin_add_label_tab,
             'label_text': props.label_text,
             'label_style': props.label_style
         }
+
+    def generate_hollow_bin(self, params):
+        try:
+            return geometry.create_bin_mesh(
+                params['nx'], params['ny'], params['height_mm'], params['thickness_mm'],
+                params['bin_add_profile'], params['bin_add_label_tab'], use_scoop=params['use_scoop'],
+            )
+        except ValueError as error:
+            self.report({'ERROR'}, str(error))
+            return None
 
     def finalize_object(self, context, obj, name):
         if obj.name not in context.collection.objects:
@@ -264,14 +275,9 @@ class GRIDFINITY_OT_create_bin(GridfinityBaseOperator):
     def execute(self, context):
         params = self.get_base_params(context)
 
-        bm_bin = geometry.create_bin_mesh(
-            params['nx'],
-            params['ny'],
-            params['height_mm'],
-            params['thickness_mm'],
-            params['bin_add_profile'],
-            params['bin_add_label_tab']
-        )
+        bm_bin = self.generate_hollow_bin(params)
+        if bm_bin is None:
+            return {'CANCELLED'}
 
         obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
 
@@ -326,17 +332,17 @@ class GRIDFINITY_OT_create_baseplate_with_bin(GridfinityBaseOperator):
     def execute(self, context):
         params = self.get_base_params(context)
 
-        if self.create_print_bed_baseplate(context, params) == {'CANCELLED'}:
+        bm_bin = self.generate_hollow_bin(params)
+        if bm_bin is None:
             return {'CANCELLED'}
-
-        bm_bin = geometry.create_bin_mesh(
-            params['nx'],
-            params['ny'],
-            params['height_mm'],
-            params['thickness_mm'],
-            params['bin_add_profile'],
-            params['bin_add_label_tab']
-        )
+        try:
+            baseplate_result = self.create_print_bed_baseplate(context, params)
+        except Exception:
+            bm_bin.free()
+            raise
+        if baseplate_result == {'CANCELLED'}:
+            bm_bin.free()
+            return {'CANCELLED'}
 
         bin_obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
 

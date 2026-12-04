@@ -104,6 +104,11 @@ class GridfinityProperties(bpy.types.PropertyGroup):
     description="Generates the standard Gridfinity profile on the underside",
     default=False
     )
+    use_scoop: bpy.props.BoolProperty(
+        name="Finger Scoop",
+        description="Curve the full interior floor into a rear ramp for sliding out small parts",
+        default=False
+    )
     bin_add_label_tab: bpy.props.BoolProperty(
         name="Add Label Tab",
         description="Add an angled inner tab for adhesive labels",

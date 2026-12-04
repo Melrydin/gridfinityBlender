@@ -3,6 +3,7 @@ import os
 import mathutils
 import math
 import bpy
+from bisect import bisect_right
 from typing import List, Tuple, Dict, Optional, Union
 
 # Gridfinity-Constants
@@ -34,6 +35,9 @@ BIN_INSET_DEPTH_2 = 0.0018
 BIN_INSET_DEPTH_3 = 0.0007
 BIN_DROP_HEIGHT = 0.00045
 BIN_PROFILE_DEPTH = 0.0044
+BIN_INNER_BEVEL = 0.001
+SCOOP_SEGMENTS = 32
+SCOOP_CUT_TOLERANCE = 0.0000005
 
 # Label-Tab-Constants
 LABEL_TAB_HEIGHT = 0.01
@@ -174,20 +178,32 @@ def create_magnet_cutter() -> bmesh.types.BMesh:
     return c_bm
 
 
-def create_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False, add_label_tab: bool = False) -> bmesh.types.BMesh:
+def create_bin_mesh(
+    nx: int, ny: int, height_mm: float, thickness_mm: float,
+    add_profile: bool = False, add_label_tab: bool = False, *, use_scoop: bool = False,
+) -> bmesh.types.BMesh:
     """
     Create a hollow Gridfinity bin bmesh.
     """
-    bm, height = _create_base_bin_geometry(nx, ny, height_mm)
     thickness = thickness_mm * 0.001
-    extrude_depth = height - thickness
+    extrude_depth = height_mm * 0.001 - thickness
+    cavity_depth = extrude_depth - (BIN_PROFILE_DEPTH if add_profile else 0)
+    if use_scoop and cavity_depth <= BIN_INNER_BEVEL + SCOOP_CUT_TOLERANCE:
+        raise ValueError("The finger scoop needs more than 1 mm of interior height below the rim.")
 
-    _apply_top_inset_and_bevel(bm, thickness, extrude_depth, add_profile)
-
-    if add_label_tab:
-        _apply_label_tab(bm)
-
-    return bm
+    bm, _ = _create_base_bin_geometry(nx, ny, height_mm)
+    try:
+        opening = _apply_top_inset_and_bevel(
+            bm, thickness, extrude_depth, add_profile, capture_opening=use_scoop,
+        )
+        if add_label_tab:
+            _apply_label_tab(bm)
+        if opening is not None:
+            _apply_finger_scoop(bm, opening, cavity_depth)
+        return bm
+    except Exception:
+        bm.free()
+        raise
 
 
 def create_solid_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False) -> bmesh.types.BMesh:
@@ -235,7 +251,10 @@ def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> Tuple[bmesh
     return bm, height
 
 
-def _apply_top_inset_and_bevel(bm: bmesh.types.BMesh, thickness: float, extrude_depth: float, add_profile: bool) -> None:
+def _apply_top_inset_and_bevel(
+    bm: bmesh.types.BMesh, thickness: float, extrude_depth: float, add_profile: bool,
+    capture_opening: bool = False,
+) -> Optional[List[mathutils.Vector]]:
     top_face = max(bm.faces, key=lambda f: f.calc_center_median().z)
 
     if add_profile:
@@ -246,6 +265,7 @@ def _apply_top_inset_and_bevel(bm: bmesh.types.BMesh, thickness: float, extrude_
     else:
         bmesh.ops.inset_region(bm, faces=[top_face], thickness=thickness)
 
+    opening = [vertex.co.copy() for vertex in top_face.verts] if capture_opening else None
     geom_to_extrude = [top_face] + list(top_face.edges)
     extrude_result = bmesh.ops.extrude_face_region(bm, geom=geom_to_extrude)
     extruded_verts = [elem for elem in extrude_result['geom'] if isinstance(elem, bmesh.types.BMVert)]
@@ -261,7 +281,7 @@ def _apply_top_inset_and_bevel(bm: bmesh.types.BMesh, thickness: float, extrude_
         bmesh.ops.bevel(
             bm,
             geom=inner_bottom_edges,
-            offset=0.001,
+            offset=BIN_INNER_BEVEL,
             segments=8,
             profile=BEVEL_PROFILE,
             affect='EDGES'
@@ -282,6 +302,82 @@ def _apply_top_inset_and_bevel(bm: bmesh.types.BMesh, thickness: float, extrude_
             bmesh.ops.delete(bm, geom=verts_to_delete, context='VERTS')
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return opening
+
+
+def _cavity_faces(bm: bmesh.types.BMesh, floor: float, rim: float) -> set[bmesh.types.BMFace]:
+    """Find the continuous inner surface without crossing the rim into the shell."""
+    tolerance = SCOOP_CUT_TOLERANCE
+    seed = next(
+        (face for face in bm.faces if all(abs(vert.co.z - floor) <= tolerance for vert in face.verts)),
+        None,
+    )
+    if seed is None:
+        raise ValueError("Could not locate the bin floor for the finger scoop.")
+
+    cavity = {seed}
+    pending = [seed]
+    while pending:
+        for edge in pending.pop().edges:
+            if all(vert.co.z >= rim - tolerance for vert in edge.verts):
+                continue
+            for neighbor in edge.link_faces:
+                if neighbor not in cavity:
+                    cavity.add(neighbor)
+                    pending.append(neighbor)
+    return cavity
+
+
+def _apply_finger_scoop(bm: bmesh.types.BMesh, opening: List[mathutils.Vector], rise: float) -> None:
+    """Raise the entire cavity floor and its side fillets into a rear scoop."""
+    tolerance = SCOOP_CUT_TOLERANCE
+    rim = max(point.z for point in opening)
+    floor = rim - rise
+    rear = max(point.y for point in opening)
+    start = min(point.y for point in opening) + BIN_INNER_BEVEL
+    run = rear - start
+
+    # Cut the mesh across the width so all floor and wall surfaces use the
+    # same ramp stations, including the rounded side and rear corners.
+    # A quarter ellipse leaves more room above the floor and rises steeply
+    # at the rear. Equal angle steps sample that steep end more densely.
+    angles = [math.pi * step / (2 * SCOOP_SEGMENTS) for step in range(SCOOP_SEGMENTS + 1)]
+    stations = [math.sin(angle) for angle in angles]
+    heights = [1 - math.cos(angle) for angle in angles]
+    for t in stations[:-1]:
+        bmesh.ops.bisect_plane(
+            bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+            plane_co=(0, start + run * t, 0), plane_no=(0, 1, 0), dist=tolerance,
+        )
+
+    cavity = _cavity_faces(bm, floor, rim)
+    cavity_verts = {vert for face in cavity for vert in face.verts}
+    rear_verts = []
+    for vert in cavity_verts:
+        position = vert.co
+        if position.y >= rear - tolerance:
+            position.z = rim
+            rear_verts.append(vert)
+        elif position.y > start and position.z < rim - tolerance:
+            station = (position.y - start) / run
+            lower = bisect_right(stations, station) - 1
+            fraction = (station - stations[lower]) / (stations[lower + 1] - stations[lower])
+            # Interpolate within the same pair of slices across the width,
+            # including any extra vertices in the rounded corners.
+            ramp = heights[lower] + fraction * (heights[lower + 1] - heights[lower])
+            # Compress the interior above the rising floor towards the rim.
+            # Side fillets move with the floor, so no low strip can remain.
+            position.z += (rim - position.z) * ramp
+
+    # The rear wall ends at the rim after compression. Weld its collapsed
+    # edges without touching the rest of the cavity or the stacking profile.
+    bmesh.ops.remove_doubles(bm, verts=rear_verts, dist=tolerance)
+    bmesh.ops.dissolve_degenerate(
+        bm, edges=[edge for edge in bm.edges if all(vert in cavity_verts for vert in edge.verts)],
+        dist=tolerance,
+    )
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
 
 def _apply_bin_top_profile(bm: bmesh.types.BMesh, top_face: bmesh.types.BMFace) -> Tuple[bmesh.types.BMFace, float]:
     """

@@ -84,6 +84,7 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
 
         column.prop(props, "bin_wall_thickness", text="Wall Thickness mm")
         column.prop(props, "bin_add_profile", text="Add Stacking Profile")
+        column.prop(props, "use_scoop")
         column.prop(props, "bin_add_label_tab", text="Add Label Tab")
 
         if props.bin_add_label_tab:

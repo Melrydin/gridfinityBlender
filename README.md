@@ -41,6 +41,7 @@ The Gridfinity organizational system was invented by Zack Freedman. Discover mor
 - **Baseplate + Solid Bin:** Unified object with baseplate and solid block (includes stacking rim)
 - **Optional Stacking Profiles:** Add standardized stacking profiles to bins and lids for seamless component stacking
 - **Optional Label Tabs:** Angled inner tabs on bin front walls for adhesive label placement
+- **Finger Scoop** curves the whole interior floor of a hollow bin into a rear ramp for sliding out small parts. Enable it under **Complete Gridfinity** for either hollow-bin operator.
 - **Stackable Baseplates:** Generate Gridfinity-profile underside for stacking multiple grids
 
 #### Drawer Fit Mode
