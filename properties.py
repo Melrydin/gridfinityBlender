@@ -1,5 +1,24 @@
 import bpy
 
+
+def _label_key(props):
+    return f"{props.label_column}_{props.label_row}"
+
+
+def _get_compartment_label(props):
+    return props.get("compartment_labels", {}).get(_label_key(props), "")
+
+
+def _set_compartment_label(props, text):
+    labels = dict(props.get("compartment_labels", {}).items())
+    key = _label_key(props)
+    if text:
+        labels[key] = text
+    else:
+        labels.pop(key, None)
+    props["compartment_labels"] = labels
+
+
 class GridfinityProperties(bpy.types.PropertyGroup):
     x: bpy.props.IntProperty(
         name="X Units",
@@ -41,6 +60,20 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         default=1.2,
         min=0.4,
         max=2.5
+    )
+    divisions_x: bpy.props.IntProperty(
+        name="Compartments X",
+        description="Number of compartments across the width of a hollow bin",
+        default=1,
+        min=1,
+        max=50
+    )
+    divisions_y: bpy.props.IntProperty(
+        name="Compartments Y",
+        description="Number of compartments across the depth of a hollow bin",
+        default=1,
+        min=1,
+        max=50
     )
     drawer_x: bpy.props.FloatProperty(
         name="Drawer X mm",
@@ -106,7 +139,7 @@ class GridfinityProperties(bpy.types.PropertyGroup):
     )
     use_scoop: bpy.props.BoolProperty(
         name="Finger Scoop",
-        description="Curve the full interior floor into a rear ramp for sliding out small parts",
+        description="Add a rear ramp from the middle of each compartment to slide out small parts",
         default=False
     )
     bin_add_label_tab: bpy.props.BoolProperty(
@@ -118,6 +151,26 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         name="Label Text",
         description="Text to engrave or emboss on the tab",
         default=""
+    )
+    label_column: bpy.props.IntProperty(
+        name="Column",
+        description="Compartment column counted from left to right",
+        min=1, max=50,
+        get=lambda props: min(props.get("label_column_index", 1), props.divisions_x),
+        set=lambda props, value: props.__setitem__("label_column_index", min(value, props.divisions_x)),
+    )
+    label_row: bpy.props.IntProperty(
+        name="Row",
+        description="Compartment row counted from front to back",
+        min=1, max=50,
+        get=lambda props: min(props.get("label_row_index", 1), props.divisions_y),
+        set=lambda props, value: props.__setitem__("label_row_index", min(value, props.divisions_y)),
+    )
+    compartment_label_text: bpy.props.StringProperty(
+        name="Compartment Text",
+        description="Text for the selected compartment. Leave empty to use the default text",
+        get=_get_compartment_label,
+        set=_set_compartment_label,
     )
     label_style: bpy.props.EnumProperty(
         name="Label Style",

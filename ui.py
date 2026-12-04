@@ -83,6 +83,8 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
         column.separator(factor=0.5)
 
         column.prop(props, "bin_wall_thickness", text="Wall Thickness mm")
+        column.prop(props, "divisions_x")
+        column.prop(props, "divisions_y")
         column.prop(props, "bin_add_profile", text="Add Stacking Profile")
         column.prop(props, "use_scoop")
         column.prop(props, "bin_add_label_tab", text="Add Label Tab")
@@ -90,7 +92,13 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
         if props.bin_add_label_tab:
             label_box = layout.box()
             label_box.label(text="Label Tab", icon='FONT_DATA')
-            label_box.prop(props, "label_text", text="Tab Text")
+            divided = (props.divisions_x, props.divisions_y) != (1, 1)
+            label_box.prop(props, "label_text", text="Default Text" if divided else "Tab Text")
+            if divided:
+                coordinates = label_box.row(align=True)
+                coordinates.prop(props, "label_column")
+                coordinates.prop(props, "label_row")
+                label_box.prop(props, "compartment_label_text")
             label_box.prop(props, "label_style", text="Text Style")
 
         layout.separator(factor=0.5)

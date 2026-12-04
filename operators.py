@@ -84,41 +84,64 @@ def create_lip_grid_object(context, params, nx, ny, name):
 
 
 def apply_tab_label(context, target_obj, params):
+    overrides = params['compartment_labels']
+    default = params['label_text']
+    labels = []
+    if (params['divisions_x'], params['divisions_y']) == (1, 1):
+        if default.strip():
+            labels.append((default, None))
+    else:
+        for surface in params.get('label_surfaces', []):
+            column, row = surface.compartment
+            text = overrides.get(f"{column}_{row}", default)
+            if text.strip():
+                labels.append((text, surface))
+    if not labels:
+        return
 
-    text_obj = geometry.create_tab_text_object(params)
-    context.collection.objects.link(text_obj)
-    context.view_layer.update()
+    text_objects = []
+    vertices, faces = [], []
+    try:
+        for text, surface in labels:
+            text_obj = geometry.create_tab_text_object(params, text, surface)
+            text_objects.append(text_obj)
+            context.collection.objects.link(text_obj)
+        context.view_layer.update()
+        depsgraph = context.evaluated_depsgraph_get()
+        for text_obj in text_objects:
+            evaluated = text_obj.evaluated_get(depsgraph)
+            mesh = evaluated.to_mesh()
+            try:
+                offset = len(vertices)
+                vertices.extend(evaluated.matrix_world @ vertex.co for vertex in mesh.vertices)
+                faces.extend(tuple(offset + index for index in face.vertices) for face in mesh.polygons)
+            finally:
+                evaluated.to_mesh_clear()
+    finally:
+        for text_obj in text_objects:
+            curve = text_obj.data
+            bpy.data.objects.remove(text_obj, do_unlink=True)
+            bpy.data.curves.remove(curve)
 
-    depsgraph = context.evaluated_depsgraph_get()
-    eval_obj = text_obj.evaluated_get(depsgraph)
-    mesh = bpy.data.meshes.new_from_object(eval_obj)
-
-    mesh_obj = bpy.data.objects.new("LabelMesh", mesh)
-    mesh_obj.matrix_world = text_obj.matrix_world
-    context.collection.objects.link(mesh_obj)
-
-    curve_data = text_obj.data
-    bpy.data.objects.remove(text_obj, do_unlink=True)
-    bpy.data.curves.remove(curve_data)
-
-    bool_mod = target_obj.modifiers.new(name="LabelBool", type='BOOLEAN')
-    bool_mod.operation = 'UNION' if params['label_style'] == 'EMBOSSED' else 'DIFFERENCE'
-    bool_mod.object = mesh_obj
-    bool_mod.solver = 'EXACT'
-
-    context.view_layer.update()
-
-    fresh_depsgraph = context.evaluated_depsgraph_get()
-
-    apply_modifiers_via_depsgraph(target_obj, fresh_depsgraph)
-
-    mesh_data = mesh_obj.data
-    bpy.data.objects.remove(mesh_obj, do_unlink=True)
-    bpy.data.meshes.remove(mesh_data)
-
-    context.view_layer.update()
-
-    return target_obj
+    if not faces:
+        return
+    cutter_mesh = bpy.data.meshes.new("LabelMesh")
+    cutter_mesh.from_pydata(vertices, [], faces)
+    cutter_obj = bpy.data.objects.new("LabelMesh", cutter_mesh)
+    context.collection.objects.link(cutter_obj)
+    modifier = target_obj.modifiers.new(name="LabelBool", type='BOOLEAN')
+    modifier.operation = 'UNION' if params['label_style'] == 'EMBOSSED' else 'DIFFERENCE'
+    modifier.object = cutter_obj
+    modifier.solver = 'EXACT'
+    modifier_name = modifier.name
+    try:
+        context.view_layer.update()
+        apply_modifiers_via_depsgraph(target_obj, context.evaluated_depsgraph_get())
+    finally:
+        remaining = target_obj.modifiers.get(modifier_name)
+        if remaining is not None:
+            target_obj.modifiers.remove(remaining)
+        remove_mesh_object(cutter_obj)
 
 
 class GridfinityBaseOperator(bpy.types.Operator):
@@ -142,21 +165,30 @@ class GridfinityBaseOperator(bpy.types.Operator):
             'bin_add_profile': props.bin_add_profile,
             'lid_thickness': props.lid_thickness,
             'bin_wall_thickness': props.bin_wall_thickness,
+            'divisions_x': props.divisions_x,
+            'divisions_y': props.divisions_y,
             'lid_tolerance': props.lid_tolerance,
             'lid_add_profile': props.lid_add_profile,
             'stackable_baseplate': props.stackable_baseplate,
             'use_scoop': props.use_scoop,
             'bin_add_label_tab': props.bin_add_label_tab,
             'label_text': props.label_text,
+            'compartment_labels': props.get('compartment_labels', {}),
             'label_style': props.label_style
         }
 
     def generate_hollow_bin(self, params):
+        label_surfaces = []
         try:
-            return geometry.create_bin_mesh(
+            mesh = geometry.create_bin_mesh(
                 params['nx'], params['ny'], params['height_mm'], params['thickness_mm'],
                 params['bin_add_profile'], params['bin_add_label_tab'], use_scoop=params['use_scoop'],
+                divisions_x=params['divisions_x'], divisions_y=params['divisions_y'],
+                label_surfaces=label_surfaces,
             )
+            if label_surfaces:
+                params['label_surfaces'] = label_surfaces
+            return mesh
         except ValueError as error:
             self.report({'ERROR'}, str(error))
             return None
@@ -281,7 +313,7 @@ class GRIDFINITY_OT_create_bin(GridfinityBaseOperator):
 
         obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
 
-        if params['bin_add_label_tab'] and params['label_text']:
+        if params['bin_add_label_tab']:
             apply_tab_label(context, obj, params)
 
         self.report({'INFO'}, "Gridfinity bin with inner bottom bevel created.")
@@ -346,7 +378,7 @@ class GRIDFINITY_OT_create_baseplate_with_bin(GridfinityBaseOperator):
 
         bin_obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
 
-        if params['bin_add_label_tab'] and params['label_text']:
+        if params['bin_add_label_tab']:
             apply_tab_label(context, bin_obj, params)
 
         self.report({'INFO'}, "Gridfinity baseplate with hollow bin created.")

@@ -42,7 +42,7 @@ class ScoopTest(unittest.TestCase):
         bpy.ops.object.delete()
         self.props = bpy.context.scene.gridfinity
         for key in list(self.props.keys()):
-            self.props.property_unset(key)
+            del self.props[key]
 
     def assert_closed(self, bm):
         self.assertTrue(bm.faces)
@@ -77,7 +77,8 @@ class ScoopTest(unittest.TestCase):
 
                     # Near the two side walls the surface may round upwards,
                     # but must never dip below the same section at the center.
-                    for y in (-rear * 0.5, 0, rear * 0.5, rear * 0.8, rear * 0.94):
+                    self.assertAlmostEqual(surface_height(tree, 0, -rear * 0.5), floor, places=6)
+                    for y in (rear * 0.5, rear * 0.8, rear * 0.94):
                         center = surface_height(tree, 0, y)
                         self.assertGreater(center, floor + 0.0002)
                         for offset in range(1, 100):
@@ -99,9 +100,9 @@ class ScoopTest(unittest.TestCase):
         mesh = addon.geometry.create_bin_mesh(2, 1, 600.4, 0.4, use_scoop=True)
         try:
             tree = BVHTree.FromBMesh(mesh)
-            center = surface_height(tree, 0, -0.018722)
+            center = surface_height(tree, 0, 0.018722)
             for x in (-0.037215, 0.037215):
-                self.assertGreaterEqual(surface_height(tree, x, -0.018722), center - 0.000005)
+                self.assertGreaterEqual(surface_height(tree, x, 0.018722), center - 0.000005)
         finally:
             mesh.free()
 
@@ -110,10 +111,11 @@ class ScoopTest(unittest.TestCase):
         try:
             tree = BVHTree.FromBMesh(mesh)
             floor, rim = 0.00595, 0.04675
-            start, rear = -0.01855, 0.01955
+            start, rear = 0, 0.01955
             heights = [surface_height(tree, 0, start + (rear - start) * fraction)
                        for fraction in (0, 0.25, 0.5, 0.75, 0.98)]
             self.assertLess(heights[2], floor + (rim - floor) * 0.2)
+            self.assertAlmostEqual(surface_height(tree, 0, -0.009), floor, places=6)
             self.assertGreater(heights[-1], floor + (rim - floor) * 0.75)
             slopes = [(b - a) / step for a, b, step in zip(heights, heights[1:], (0.25, 0.25, 0.25, 0.23))]
             self.assertTrue(all(b > a > 0 for a, b in zip(slopes, slopes[1:])))
@@ -183,7 +185,7 @@ class ScoopTest(unittest.TestCase):
                     volumes.append(bm.calc_volume())
                     if enabled:
                         tree = BVHTree.FromBMesh(bm)
-                        self.assertGreater(surface_height(tree, 0, 0.0175), 0.03)
+                        self.assertGreater(surface_height(tree, 0, 0.018), 0.03)
                         # The tab on the negative-Y front still projects into the cavity.
                         self.assertGreater(surface_height(tree, 0, -0.016), 0.025)
                 finally:
@@ -209,7 +211,7 @@ class ScoopTest(unittest.TestCase):
                 bm.from_mesh(obj.data)
                 self.assert_closed(bm)
                 tree = BVHTree.FromBMesh(bm)
-                self.assertGreater(surface_height(tree, 0, 0.0175), 0.03)
+                self.assertGreater(surface_height(tree, 0, 0.018), 0.03)
                 volumes.append(bm.calc_volume() * 1e9)
             finally:
                 bm.free()
@@ -244,7 +246,7 @@ class ScoopTest(unittest.TestCase):
             self.assertAlmostEqual(surface_height(tree, 0, 0), 0.028, places=6)
             for side, expected in side_heights.items():
                 self.assertAlmostEqual(surface_height(tree, side, 0), expected, places=6)
-                self.assertGreater(surface_height(tree, side, 0.019), 0.038)
+                self.assertGreater(surface_height(tree, side, 0.01925), 0.038)
         finally:
             combined.free()
 

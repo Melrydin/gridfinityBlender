@@ -41,7 +41,8 @@ The Gridfinity organizational system was invented by Zack Freedman. Discover mor
 - **Baseplate + Solid Bin:** Unified object with baseplate and solid block (includes stacking rim)
 - **Optional Stacking Profiles:** Add standardized stacking profiles to bins and lids for seamless component stacking
 - **Optional Label Tabs:** Angled inner tabs on bin front walls for adhesive label placement
-- **Finger Scoop** curves the whole interior floor of a hollow bin into a rear ramp for sliding out small parts. Enable it under **Complete Gridfinity** for either hollow-bin operator.
+- **Finger Scoop** adds a ramp from the midpoint of each compartment to its rear rim. The front half stays flat for storage.
+- **Compartments X** and **Compartments Y** divide a hollow bin into equally sized compartments. A setting of 1 in both directions produces a single cavity. Dividers use the configured wall thickness.
 - **Stackable Baseplates:** Generate Gridfinity-profile underside for stacking multiple grids
 
 #### Drawer Fit Mode
@@ -124,6 +125,7 @@ The intelligent fitting system automatically:
 #### Creating Bins with Labels
 1. Set grid dimensions and customize height
 2. Enable **Add Label Tab** option for front wall tabs
+   - In a divided bin, each compartment gets a tab near its front. Enter shared **Default Text** or select a **Column** and **Row** to enter **Compartment Text**.
 3. Generate your bins
 4. After printing, apply adhesive labels to the angled tabs
 5. Labels won't interfere with insertion/removal
