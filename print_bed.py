@@ -102,7 +102,6 @@ def boolean_mesh(context, obj, cutter, operation, *, solver='EXACT'):
         modifier.operation = operation
         modifier.solver = solver
         modifier.object = cutter
-        context.view_layer.update()
         depsgraph = context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
     finally:

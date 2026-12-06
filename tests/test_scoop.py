@@ -5,6 +5,7 @@ from itertools import product
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import bpy
 import bmesh
@@ -60,6 +61,29 @@ class ScoopTest(unittest.TestCase):
                     reached.add(neighbor)
                     pending.append(neighbor)
         self.assertEqual(len(reached), len(bm.verts))
+
+    def test_scoop_stops_submitting_faces_ahead_of_finished_slices(self):
+        geometry = addon.geometry
+        bisect = geometry._bisect_faces
+        planes = []
+
+        def check_slice(bm, faces, point, normal, **kwargs):
+            plane = point[1]
+            planes.append(plane)
+            for face in faces:
+                self.assertGreaterEqual(
+                    max(vert.co.y for vert in face.verts), plane - geometry.SCOOP_CUT_TOLERANCE,
+                )
+            return bisect(bm, faces, point, normal, **kwargs)
+
+        with patch.object(geometry, "_bisect_faces", side_effect=check_slice):
+            mesh = geometry.create_bin_mesh(1, 1, 42, 1.2, use_scoop=True)
+        try:
+            self.assert_closed(mesh)
+            self.assertGreater(len(planes), 1)
+            self.assertEqual(planes, sorted(planes))
+        finally:
+            mesh.free()
 
     def test_scoop_covers_the_floor_without_side_channels(self):
         for width, depth, height, stacking in ((1, 1, 14, False), (1, 4, 42, True), (3, 2, 84, False)):

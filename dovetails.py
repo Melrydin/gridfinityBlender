@@ -208,23 +208,27 @@ def _replace_mesh(obj, mesh, owned):
 
 def _component_count(mesh):
     vertex_count = len(mesh.vertices)
-    remaining = set(range(vertex_count))
-    neighbors = [[] for _ in range(vertex_count)]
-    coordinates = array('i', [0]) * (2 * len(mesh.edges))
-    mesh.edges.foreach_get("vertices", coordinates)
-    endpoints = iter(coordinates)
+    parents = list(range(vertex_count))
+    sizes = [1] * vertex_count
+    edge_vertices = array('i', [0]) * (2 * len(mesh.edges))
+    mesh.edges.foreach_get("vertices", edge_vertices)
+    endpoints = iter(edge_vertices)
+
+    # Each edge joins two groups or stays within an existing one.
+    count = vertex_count
     for start, end in zip(endpoints, endpoints):
-        neighbors[start].append(end)
-        neighbors[end].append(start)
-    count = 0
-    while remaining:
-        count += 1
-        pending = [remaining.pop()]
-        while pending:
-            for other in neighbors[pending.pop()]:
-                if other in remaining:
-                    remaining.remove(other)
-                    pending.append(other)
+        while parents[start] != start:
+            parents[start] = parents[parents[start]]
+            start = parents[start]
+        while parents[end] != end:
+            parents[end] = parents[parents[end]]
+            end = parents[end]
+        if start != end:
+            if sizes[start] < sizes[end]:
+                start, end = end, start
+            parents[end] = start
+            sizes[start] += sizes[end]
+            count -= 1
     return count
 
 

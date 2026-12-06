@@ -527,10 +527,17 @@ def _apply_finger_scoop(bm: bmesh.types.BMesh, compartment: BinCavity, rise: flo
     angles = [math.pi * step / (2 * segments) for step in range(segments + 1)]
     stations = [math.sin(angle) for angle in angles]
     heights = [1 - math.cos(angle) for angle in angles]
-    cavity = compartment.faces or _cavity_faces(bm, floor, rim)
+    remaining = compartment.faces or _cavity_faces(bm, floor, rim)
+    cavity_verts = set()
     for t in stations[:-1]:
-        cavity = _bisect_faces(bm, cavity, (0, start + run * t, 0), (0, 1, 0))
-    cavity_verts = {vert for face in cavity for vert in face.verts}
+        plane = start + run * t
+        # The planes advance toward the rear. Faces already clear of the
+        # current plane still need shaping but cannot meet a subsequent cut.
+        finished = {face for face in remaining
+                    if all(vert.co.y < plane - tolerance for vert in face.verts)}
+        cavity_verts.update(vert for face in finished for vert in face.verts)
+        remaining = _bisect_faces(bm, remaining - finished, (0, plane, 0), (0, 1, 0))
+    cavity_verts.update(vert for face in remaining for vert in face.verts)
     rear_verts = []
     for vert in cavity_verts:
         position = vert.co

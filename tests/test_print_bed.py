@@ -606,6 +606,23 @@ class PrintBedTest(unittest.TestCase):
         self.assertGreater(bounds_mm(first)[0][1], 1)
         self.assertGreater(len(union_solvers), 1)
 
+    def test_boolean_evaluates_changes_to_the_reused_cutter(self):
+        context = bpy.context
+        bpy.ops.mesh.primitive_cube_add(size=.084)
+        obj = context.object
+        bpy.ops.mesh.primitive_cube_add(size=.042)
+        cutter = context.object
+        eval_context = SimpleNamespace(evaluated_depsgraph_get=context.evaluated_depsgraph_get)
+        print_bed = addon.operators.print_bed
+        for offset, width in ((0, .042), (.0315, .0315)):
+            with self.subTest(offset=offset):
+                cutter.location.x = offset
+                mesh = print_bed.boolean_mesh(eval_context, obj, cutter, "INTERSECT")
+                try:
+                    self.assertAlmostEqual(print_bed.validate_printable(mesh), width * .042 ** 2, delta=1e-10)
+                finally:
+                    bpy.data.meshes.remove(mesh)
+
     def test_split_retries_collection_link_failures_without_leaking_datablocks(self):
         print_bed = addon.operators.print_bed
         bpy.ops.mesh.primitive_cube_add(size=.084)
