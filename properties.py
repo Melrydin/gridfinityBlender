@@ -48,6 +48,19 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         min=0.01,
         precision=2
     )
+    baseplate_dovetails: bpy.props.BoolProperty(
+        name="Baseplate Dovetail Joints",
+        description="Join adjacent baseplate parts on their internal split edges",
+        default=False,
+    )
+    dovetail_clearance: bpy.props.FloatProperty(
+        name="Dovetail Clearance (mm)",
+        description="Gap per mating face for split boxes and baseplate dovetails",
+        default=0.20,
+        min=0.05,
+        max=0.50,
+        precision=2,
+    )
     bin_height: bpy.props.FloatProperty(
         name="Bin Height mm",
         description="Total height of the bin in millimeters",

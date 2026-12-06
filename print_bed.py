@@ -1,7 +1,7 @@
-"""Plan and cut a baseplate in its original grid coordinates."""
+"""Plan and cut Gridfinity meshes in their original coordinates."""
 
 from itertools import product
-from math import floor, isclose, isfinite
+from math import ceil, floor, isclose, isfinite
 
 import bpy
 import bmesh
@@ -14,11 +14,12 @@ METERS_TO_MM = 1000.0
 # when comparing dimensions and deciding if a coordinate is on a grid line.
 BOUNDS_TOLERANCE = 0.000001
 BASEPLATE_MM_EXPORT = "gridfinity_baseplate_mm_export"
+BOX_PART_MM_EXPORT = "gridfinity_box_part_mm_export"
 
 
 def mesh_bounds(mesh):
     if not mesh.vertices:
-        raise ValueError("The baseplate contains no mesh geometry.")
+        raise ValueError("The model contains no mesh geometry.")
     return [
         (min(vertex.co[axis] for vertex in mesh.vertices),
          max(vertex.co[axis] for vertex in mesh.vertices))
@@ -26,13 +27,23 @@ def mesh_bounds(mesh):
     ]
 
 
-def plan_axis(lower, upper, grid_origin, limit):
+def plan_axis(lower, upper, grid_origin, limit, tab_reach=0.0):
+    start = lower
     spans = []
     while upper - lower > limit + BOUNDS_TOLERANCE:
-        index = floor((lower + limit + BOUNDS_TOLERANCE - grid_origin) / GRIDFINITY_PITCH)
+        index = floor((lower + limit - tab_reach + BOUNDS_TOLERANCE - grid_origin) / GRIDFINITY_PITCH)
         cut = grid_origin + index * GRIDFINITY_PITCH
         if cut <= lower + BOUNDS_TOLERANCE:
+            if tab_reach:
+                # The neighboring part may have space for a tab in the other direction.
+                return plan_axis(start, upper, grid_origin, limit)
             raise ValueError("The print bed is too small to split this baseplate along the 42 mm grid.")
+        if (tab_reach and upper - cut < GRIDFINITY_PITCH / 3
+                and cut - GRIDFINITY_PITCH > lower + BOUNDS_TOLERANCE
+                and upper - (cut - GRIDFINITY_PITCH) <= limit + BOUNDS_TOLERANCE):
+            # Balance the last two pieces when the greedy cut would leave
+            # a thin drawer-edge strip with little room for a cross seam.
+            cut -= GRIDFINITY_PITCH
         spans.append((lower, cut))
         lower = cut
     spans.append((lower, upper))
@@ -50,7 +61,7 @@ def print_bed_limits(context):
 def validate_printable(mesh, limits=()):
     for (lower, upper), limit in zip(mesh_bounds(mesh), limits):
         if upper - lower > limit + BOUNDS_TOLERANCE:
-            raise ValueError("A baseplate segment exceeds the print bed dimensions.")
+            raise ValueError("A segment exceeds the print bed dimensions.")
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
@@ -59,27 +70,15 @@ def validate_printable(mesh, limits=()):
                 or any(not edge.is_manifold or not edge.is_contiguous for edge in bm.edges)
                 or any(not vertex.is_manifold for vertex in bm.verts)
                 or volume <= 0):
-            raise ValueError("The baseplate mesh is not a closed printable solid.")
+            raise ValueError("The mesh is not a closed printable solid.")
         return volume
     finally:
         bm.free()
 
 
-def clip_to_box(context, obj, cutter, bounds):
-    # Write explicit corner coordinates so neighboring cut faces use identical
-    # floating-point coordinates on their common plane.
-    bm = bmesh.new()
-    try:
-        bmesh.ops.create_cube(bm, size=1.0)
-        for vertex in bm.verts:
-            for axis, (lower, upper) in enumerate(bounds):
-                vertex.co[axis] = lower if vertex.co[axis] < 0 else upper
-        bm.to_mesh(cutter.data)
-    finally:
-        bm.free()
-
-    modifier = obj.modifiers.new(name="Print Bed Cut", type="BOOLEAN")
-    modifier.operation = 'INTERSECT'
+def boolean_mesh(context, obj, cutter, operation):
+    modifier = obj.modifiers.new(name="Print Bed Boolean", type="BOOLEAN")
+    modifier.operation = operation
     modifier.solver = 'EXACT'
     modifier.object = cutter
     try:
@@ -95,6 +94,10 @@ def clip_to_box(context, obj, cutter, bounds):
     try:
         bm.from_mesh(mesh)
         bmesh.ops.dissolve_degenerate(bm, edges=list(bm.edges), dist=0.0000001)
+        if operation in {'UNION', 'DIFFERENCE'}:
+            # Keep tessellation stable between successive joints on the
+            # same segment, including the faces around magnet pockets.
+            bmesh.ops.triangulate(bm, faces=[face for face in bm.faces if len(face.verts) > 3])
         bm.to_mesh(mesh)
     except Exception:
         bpy.data.meshes.remove(mesh)
@@ -104,12 +107,27 @@ def clip_to_box(context, obj, cutter, bounds):
     return mesh
 
 
-def tile_for_print_bed(obj, grid_size, bounds, limits):
+def clip_to_box(context, obj, cutter, bounds):
+    # Write explicit corner coordinates so neighboring cut faces use identical
+    # floating-point coordinates on their common plane.
+    bm = bmesh.new()
+    try:
+        bmesh.ops.create_cube(bm, size=1.0)
+        for vertex in bm.verts:
+            for axis, (lower, upper) in enumerate(bounds):
+                vertex.co[axis] = lower if vertex.co[axis] < 0 else upper
+        bm.to_mesh(cutter.data)
+    finally:
+        bm.free()
+    return boolean_mesh(context, obj, cutter, 'INTERSECT')
+
+
+def tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach=0.0):
     """Build the same closed rectangular cell blocks that a grid-line cut would yield."""
     origin = -GRIDFINITY_PITCH / 2
     axes = [
         [range(round((start - origin) / GRIDFINITY_PITCH), round((end - origin) / GRIDFINITY_PITCH))
-         for start, end in plan_axis(lower, upper, origin, limit)]
+         for start, end in plan_axis(lower, upper, origin, limit, tab_reach)]
         for (lower, upper), limit in zip(bounds, limits)
     ]
     unit = obj.data
@@ -140,23 +158,68 @@ def tile_for_print_bed(obj, grid_size, bounds, limits):
     return segments
 
 
-def split_for_print_bed(context, obj, bounds, limits):
+def split_for_print_bed(context, obj, bounds, limits, tab_reach=0.0):
     """Return row/column meshes for an oversized plate, or no meshes if it fits."""
-    x_spans, y_spans = (
-        plan_axis(lower, upper, 0.0, limit)
+    axis_spans = tuple(
+        plan_axis(lower, upper, 0.0, limit, tab_reach)
         for (lower, upper), limit in zip(bounds, limits)
     )
-    if len(x_spans) == len(y_spans) == 1:
+    if all(len(spans) == 1 for spans in axis_spans):
         validate_printable(obj.data, limits)
         return []
+    return split_mesh(context, obj, bounds, limits, axis_spans)
 
+
+def plan_box_axis(lower, upper, grid_origin, limit, tab_reach):
+    """Prefer cell boundaries and distribute fine cuts when the grid cannot fit."""
+    if upper - lower <= limit + BOUNDS_TOLERANCE:
+        return [(lower, upper)]
+    if limit <= tab_reach + BOUNDS_TOLERANCE:
+        raise ValueError("The print bed is too small to fit a box segment with its joints.")
+    try:
+        spans = plan_axis(lower, upper, grid_origin, limit, tab_reach)
+    except ValueError:
+        spans = []
+    usable = limit - tab_reach
+    if spans and all(end - start <= usable + BOUNDS_TOLERANCE for start, end in spans[:-1]):
+        return spans
+    # Each nonfinal piece must leave room for its outgoing tab.
+    count = ceil((upper - lower - tab_reach - BOUNDS_TOLERANCE) / usable)
+    step = min(usable, (upper - lower) / count)
+    edges = [lower + step * index for index in range(count)] + [upper]
+    return list(zip(edges, edges[1:]))
+
+
+def plan_box(bounds, grid_origin, limits, tab_reach, joint_space):
+    """Reject partitions without space for a joint before creating any meshes."""
+    normal_depth, tangent_length = joint_space
+    for axis, (lower, upper) in enumerate(bounds[:2]):
+        if (upper - lower > limits[axis] + BOUNDS_TOLERANCE
+                and (limits[axis] + BOUNDS_TOLERANCE < normal_depth
+                     or limits[1 - axis] + BOUNDS_TOLERANCE < tangent_length)):
+            raise ValueError("The print bed is too small to fit a box segment with its joints.")
+    spans = tuple(
+        plan_box_axis(lower, upper, origin, limit, tab_reach)
+        for (lower, upper), origin, limit in zip(bounds, grid_origin, limits)
+    )
+    widths = tuple([upper - lower for lower, upper in axis] for axis in spans)
+    for axis, sizes in enumerate(widths):
+        if len(sizes) == 1:
+            continue
+        if (min(widths[1 - axis]) + BOUNDS_TOLERANCE < tangent_length
+                or any(max(a, b) + BOUNDS_TOLERANCE < normal_depth for a, b in zip(sizes, sizes[1:]))):
+            raise ValueError("The print bed is too small to fit a box segment with its joints.")
+    return spans
+
+
+def split_mesh(context, obj, bounds, limits, axis_spans):
+    """Intersect the source solid with the planned row and column spans."""
     source_volume = validate_printable(obj.data)
     cutter_mesh = bpy.data.meshes.new("Print Bed Cutter")
     cutter = bpy.data.objects.new("Print Bed Cutter", cutter_mesh)
     context.collection.objects.link(cutter)
     segments = []
     segment_volumes = []
-    axis_spans = (x_spans, y_spans)
     outer_box = [(lower - GRIDFINITY_PITCH, upper + GRIDFINITY_PITCH) for lower, upper in bounds]
 
     def cut_region(source, indices):
@@ -193,9 +256,9 @@ def split_for_print_bed(context, obj, bounds, limits):
                     bpy.data.meshes.remove(mesh)
 
     try:
-        cut_region(obj, (range(len(x_spans)), range(len(y_spans))))
+        cut_region(obj, tuple(range(len(spans)) for spans in axis_spans))
         if not segments or not isclose(sum(segment_volumes), source_volume, rel_tol=0.00001, abs_tol=1e-12):
-            raise ValueError("The print bed cuts did not preserve the complete baseplate.")
+            raise ValueError("The print bed cuts did not preserve the complete model.")
     except Exception:
         for _, _, mesh in segments:
             bpy.data.meshes.remove(mesh)

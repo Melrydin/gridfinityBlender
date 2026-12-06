@@ -1,7 +1,7 @@
 import bpy
 import bmesh
 import mathutils
-from . import geometry, print_bed
+from . import dovetails, geometry, print_bed
 
 
 def create_object_from_bmesh(name, bm, collection):
@@ -197,44 +197,105 @@ class GridfinityBaseOperator(bpy.types.Operator):
         center_origin_to_bounds(obj)
         return {'FINISHED'}
 
+    def publish_segments(self, context, obj, name, bounds, segments, export_key):
+        center = tuple((lower + upper) / 2 for lower, upper in bounds[:2])
+        parts = []
+        try:
+            for column, row, mesh in segments:
+                part = bpy.data.objects.new(f"{name}_Part_{column}_{row}", mesh)
+                parts.append(part)
+                context.collection.objects.link(part)
+                part[export_key] = True
+                center_origin_to_bounds(part, center)
+        except Exception:
+            for part in parts:
+                bpy.data.objects.remove(part, do_unlink=True)
+            raise
+        remove_mesh_object(obj)
+        return parts
+
+    def report_split(self, component, bounds, part_count):
+        width, depth = ((upper - lower) * print_bed.METERS_TO_MM for lower, upper in bounds[:2])
+        self.report(
+            {'INFO'},
+            f"{component} ({width:.2f} × {depth:.2f} mm) exceeds the print bed. "
+            f"Created {part_count} printable parts.",
+        )
+
+    def finalize_box(self, context, obj, name, params, *, hollow, with_baseplate=False):
+        segments = []
+        published = None
+        success = False
+        try:
+            if hollow and params['bin_add_label_tab']:
+                apply_tab_label(context, obj, params)
+            limits = print_bed.print_bed_limits(context)
+            bounds = print_bed.mesh_bounds(obj.data)
+            clearance = context.scene.gridfinity.dovetail_clearance / print_bed.METERS_TO_MM
+            grid_origin = tuple(-params[key] * geometry.GRIDFINITY_PITCH / 2 for key in ('nx', 'ny'))
+            if any(upper - lower > limit + print_bed.BOUNDS_TOLERANCE
+                   for (lower, upper), limit in zip(bounds, limits)):
+                spans = print_bed.plan_box(
+                    bounds, grid_origin, limits, dovetails.MIN_REACH, dovetails.minimum_joint_space(clearance),
+                )
+                segments = print_bed.split_mesh(context, obj, bounds, limits, spans)
+                segments = dovetails.add_joints(context, segments, limits, clearance, spacing=geometry.GRIDFINITY_PITCH)
+                published = self.publish_segments(context, obj, name, bounds, segments, print_bed.BOX_PART_MM_EXPORT)
+            else:
+                self.finalize_object(context, obj, name)
+                published = [obj]
+            if with_baseplate and self.create_print_bed_baseplate(context, params) == {'CANCELLED'}:
+                return {'CANCELLED'}
+            success = True
+        except ValueError as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        finally:
+            if not success:
+                if published is None:
+                    remove_mesh_object(obj)
+                    for _, _, mesh in segments:
+                        bpy.data.meshes.remove(mesh)
+                else:
+                    for part in published:
+                        remove_mesh_object(part)
+        if segments:
+            self.report_split("Box", bounds, len(segments))
+        return {'FINISHED'}
+
     def finalize_baseplate(self, context, obj, name, grid_size=None):
+        segments = []
         try:
             limits = print_bed.print_bed_limits(context)
             bounds = print_bed.mesh_bounds(obj.data)
+            props = context.scene.gridfinity
+            tab_reach = dovetails.MIN_REACH if props.baseplate_dovetails else 0.0
             if grid_size is None:
-                segments = print_bed.split_for_print_bed(context, obj, bounds, limits)
+                segments = print_bed.split_for_print_bed(context, obj, bounds, limits, tab_reach)
             else:
                 # The unit mesh is already in its final profile, including
                 # optional magnet pockets. Tiling translates it by exact pitch.
                 for axis, cells in enumerate(grid_size):
                     lower, upper = bounds[axis]
                     bounds[axis] = (lower, upper + (cells - 1) * geometry.GRIDFINITY_PITCH)
-                segments = print_bed.tile_for_print_bed(obj, grid_size, bounds, limits)
-        except ValueError as error:
+                segments = print_bed.tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach)
+            if tab_reach and segments:
+                clearance = props.dovetail_clearance / print_bed.METERS_TO_MM
+                segments = dovetails.add_joints(context, segments, limits, clearance)
+            if not segments:
+                obj[print_bed.BASEPLATE_MM_EXPORT] = True
+                return self.finalize_object(context, obj, name)
+            self.publish_segments(context, obj, name, bounds, segments, print_bed.BASEPLATE_MM_EXPORT)
+        except Exception as error:
             remove_mesh_object(obj)
+            for _, _, mesh in segments:
+                bpy.data.meshes.remove(mesh)
+            if not isinstance(error, ValueError):
+                raise
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
-        except Exception:
-            remove_mesh_object(obj)
-            raise
 
-        if not segments:
-            obj[print_bed.BASEPLATE_MM_EXPORT] = True
-            return self.finalize_object(context, obj, name)
-
-        center = tuple((lower + upper) / 2 for lower, upper in bounds[:2])
-        remove_mesh_object(obj)
-        for column, row, mesh in segments:
-            part = bpy.data.objects.new(f"{name}_Part_{column}_{row}", mesh)
-            context.collection.objects.link(part)
-            part[print_bed.BASEPLATE_MM_EXPORT] = True
-            center_origin_to_bounds(part, center)
-        width, depth = ((upper - lower) * print_bed.METERS_TO_MM for lower, upper in bounds[:2])
-        self.report(
-            {'INFO'},
-            f"Baseplate ({width:.2f} × {depth:.2f} mm) exceeds the print bed. "
-            f"Created {len(segments)} printable parts.",
-        )
+        self.report_split("Baseplate", bounds, len(segments))
         return {'FINISHED'}
 
     def create_print_bed_baseplate(self, context, params):
@@ -310,13 +371,8 @@ class GRIDFINITY_OT_create_bin(GridfinityBaseOperator):
 
         obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
 
-        if params['bin_add_label_tab']:
-            apply_tab_label(context, obj, params)
-
-        self.report({'INFO'}, "Gridfinity bin with inner bottom bevel created.")
-
         final_name = f"Gridfinity_Box_{params['nx']}x{params['ny']}_H{int(params['height_mm'])}"
-        return self.finalize_object(context, obj, final_name)
+        return self.finalize_box(context, obj, final_name, params, hollow=True)
 
 
 class GRIDFINITY_OT_create_solid_bin(GridfinityBaseOperator):
@@ -337,10 +393,8 @@ class GRIDFINITY_OT_create_solid_bin(GridfinityBaseOperator):
 
         obj = create_object_from_bmesh("Gridfinity_Solid_Bin", bm_bin, context.collection)
 
-        self.report({'INFO'}, "Solid Gridfinity bin with 2mm rim and inner bevel created.")
-
         final_name = f"Gridfinity_Complete_SolidBox_{params['nx']}x{params['ny']}_H{int(params['height_mm'])}"
-        return self.finalize_object(context, obj, final_name)
+        return self.finalize_box(context, obj, final_name, params, hollow=False)
 
 
 class GRIDFINITY_OT_create_baseplate(GridfinityBaseOperator):
@@ -364,24 +418,9 @@ class GRIDFINITY_OT_create_baseplate_with_bin(GridfinityBaseOperator):
         bm_bin = self.generate_hollow_bin(params)
         if bm_bin is None:
             return {'CANCELLED'}
-        try:
-            baseplate_result = self.create_print_bed_baseplate(context, params)
-        except Exception:
-            bm_bin.free()
-            raise
-        if baseplate_result == {'CANCELLED'}:
-            bm_bin.free()
-            return {'CANCELLED'}
-
         bin_obj = create_object_from_bmesh("Gridfinity_Bin", bm_bin, context.collection)
-
-        if params['bin_add_label_tab']:
-            apply_tab_label(context, bin_obj, params)
-
-        self.report({'INFO'}, "Gridfinity baseplate with hollow bin created.")
-
         final_name = f"Gridfinity_Complete_Box_{params['nx']}x{params['ny']}_H{int(params['height_mm'])}"
-        return self.finalize_object(context, bin_obj, final_name)
+        return self.finalize_box(context, bin_obj, final_name, params, hollow=True, with_baseplate=True)
 
 
 class GRIDFINITY_OT_create_baseplate_with_solid_bin(GridfinityBaseOperator):
@@ -391,9 +430,6 @@ class GRIDFINITY_OT_create_baseplate_with_solid_bin(GridfinityBaseOperator):
 
     def execute(self, context):
         params = self.get_base_params(context)
-
-        if self.create_print_bed_baseplate(context, params) == {'CANCELLED'}:
-            return {'CANCELLED'}
 
         bm_bin = geometry.create_solid_bin_mesh(
             params['nx'],
@@ -405,10 +441,8 @@ class GRIDFINITY_OT_create_baseplate_with_solid_bin(GridfinityBaseOperator):
 
         bin_obj = create_object_from_bmesh("Gridfinity_Solid_Bin", bm_bin, context.collection)
 
-        self.report({'INFO'}, "Gridfinity baseplate with solid bin created.")
-
         final_name = f"Gridfinity_Complete_SolidBox_{params['nx']}x{params['ny']}_H{int(params['height_mm'])}"
-        return self.finalize_object(context, bin_obj, final_name)
+        return self.finalize_box(context, bin_obj, final_name, params, hollow=False, with_baseplate=True)
 
 
 class GRIDFINITY_OT_create_stacking_lip_array(GridfinityBaseOperator):

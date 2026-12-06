@@ -3,7 +3,7 @@ import os
 import re
 import logging
 from typing import List, Tuple, Dict, Set
-from .print_bed import BASEPLATE_MM_EXPORT, METERS_TO_MM
+from .print_bed import BASEPLATE_MM_EXPORT, BOX_PART_MM_EXPORT, METERS_TO_MM
 
 
 # Setup logging
@@ -107,7 +107,7 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
                 # Set active object for export (required by some exporters)
                 view_layer.objects.active = objs[0]
                 full_filepath = os.path.join(export_path, filename)
-                scale = METERS_TO_MM if any(obj.get(BASEPLATE_MM_EXPORT) for obj in objs) else 1.0
+                scale = METERS_TO_MM if any(is_individual_mm_part(obj) for obj in objs) else 1.0
 
                 # Export using appropriate method based on Blender version
                 if hasattr(bpy.ops.wm, "stl_export"):
@@ -209,6 +209,10 @@ def safe_filename(name):
         return "invalid_filename"
 
 
+def is_individual_mm_part(obj):
+    return obj.get(BASEPLATE_MM_EXPORT) or obj.get(BOX_PART_MM_EXPORT)
+
+
 def group_gridfinity_objects(objects):
     try:
         groups = {}
@@ -216,7 +220,7 @@ def group_gridfinity_objects(objects):
         for obj in objects:
             if obj.type == 'MESH' and obj.name.lower().startswith("gridfinity"):
                 world_loc = obj.matrix_world.to_translation()
-                part_name = obj.name if obj.get(BASEPLATE_MM_EXPORT) else ""
+                part_name = obj.name if is_individual_mm_part(obj) else ""
                 key = (round(world_loc.x, 2), round(world_loc.y, 2), part_name)
 
                 if key not in groups:

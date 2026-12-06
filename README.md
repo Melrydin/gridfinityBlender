@@ -113,6 +113,16 @@ The intelligent fitting system automatically:
    in their assembled positions in Blender. **Batch Export STL** writes each
    visible baseplate part to its own STL file in millimeter scale.
 
+   Enable **Baseplate Dovetail Joints** under **Grid Settings** to connect neighboring
+   parts along their internal seams. Each two-unit span (84 mm) gets a joint,
+   including a final shorter span with shared material. **Dovetail Clearance (mm)**
+   controls the gap on each mating face and starts at 0.20 mm. Assemble the
+   printed parts by lowering them vertically into the matching joints.
+
+   Oversized hollow and solid boxes also split automatically to fit **Print Bed X**
+   and **Print Bed Y**. Their parts include dovetails at the cut seams and export
+   as individual STL files in millimeters. The same clearance setting applies.
+
 ### Workflow Examples
 
 #### Generating a Stackable Grid System

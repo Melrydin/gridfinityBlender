@@ -8,9 +8,11 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import bpy
 import bmesh
+from mathutils.bvhtree import BVHTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +34,27 @@ def bounds_mm(obj):
         (min(point[axis] for point in points) * 1000, max(point[axis] for point in points) * 1000)
         for axis in (0, 1)
     ]
+
+
+def world_bvh(obj):
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        bm.transform(obj.matrix_world)
+        return BVHTree.FromBMesh(bm)
+    finally:
+        bm.free()
+
+
+def overlap_mm3(first, second):
+    mesh = addon.operators.print_bed.boolean_mesh(bpy.context, first, second, 'INTERSECT')
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        return abs(bm.calc_volume()) * 1e9
+    finally:
+        bm.free()
+        bpy.data.meshes.remove(mesh)
 
 
 def stl_size_mm(path):
@@ -73,6 +96,11 @@ class PrintBedTest(unittest.TestCase):
         self.props.use_magnets = False
         self.props.use_infill = False
         self.props.stackable_baseplate = False
+        self.props.divisions_x = self.props.divisions_y = 1
+        self.props.bin_add_profile = self.props.bin_add_label_tab = self.props.use_scoop = False
+        self.props.label_text = ""
+        self.props.baseplate_dovetails = False
+        self.props.dovetail_clearance = 0.20
 
     def set_bed(self, x, y):
         self.assertIn("print_bed_x", self.props.bl_rna.properties)
@@ -138,6 +166,170 @@ class PrintBedTest(unittest.TestCase):
                         sorted(product(x_sizes, y_sizes)),
                     )
 
+    def test_dovetails_interlock_inside_the_outline_with_adjustable_clearance(self):
+        for clearance in (0.10, 0.35):
+            with self.subTest(clearance=clearance):
+                self.setUp()
+                self.props.x = self.props.y = 2
+                self.set_bed(45, 45)
+                self.props.baseplate_dovetails = True
+                self.props.dovetail_clearance = clearance
+                self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+                parts = {tuple(map(int, obj.name.rsplit("_", 2)[-2:])): obj
+                         for obj in generated_objects("Gridfinity_Baseplate")}
+                self.assertEqual(set(parts), set(product((1, 2), repeat=2)))
+                trees = {key: world_bvh(obj) for key, obj in parts.items()}
+                for obj in parts.values():
+                    self.assert_printable(obj, 45, 45)
+                for axis in (0, 1):
+                    pairs = [((1, i), (2, i)) if axis == 0 else ((i, 1), (i, 2)) for i in (1, 2)]
+                    for lower, upper in pairs:
+                        donor = parts[lower]
+                        tip = [donor.matrix_world @ v.co for v in donor.data.vertices]
+                        tip = [v for v in tip if v[axis] > 0.002]
+                        center = (min(v[1 - axis] for v in tip) + max(v[1 - axis] for v in tip)) / 2
+                        for reach in (0.00015, 0.00185):
+                            point = [0, 0, 0.0045]
+                            point[axis], point[1 - axis] = reach, center
+                            widths = []
+                            for side in (-1, 1):
+                                direction = [0, 0, 0]
+                                direction[1 - axis] = side
+                                male = trees[lower].ray_cast(point, direction)[0]
+                                female = trees[upper].ray_cast(point, direction)[0]
+                                self.assertIsNotNone(male)
+                                self.assertIsNotNone(female)
+                                gap = (female[1 - axis] - male[1 - axis]) * side * 1000
+                                self.assertGreaterEqual(gap, clearance - 0.003)
+                                self.assertLess(gap, clearance * 1.2)
+                                widths.append(abs(male[1 - axis] - center))
+                            if reach < 0.001:
+                                neck = sum(widths)
+                            else:
+                                self.assertGreater(sum(widths), neck + 0.001)
+                for axis in (0, 1):
+                    for edge, side in ((-42, -1), (42, 1)):
+                        for offset in (-21, 21):
+                            point = [0, 0, 0.0045]
+                            point[axis], point[1 - axis] = side * 0.05, offset / 1000
+                            direction = [0, 0, 0]
+                            direction[axis] = -side
+                            hits = [tree.ray_cast(point, direction)[0] for tree in trees.values()]
+                            self.assertTrue(any(hit is not None and abs(hit[axis] * 1000 - edge) < 0.001
+                                                for hit in hits))
+                with tempfile.TemporaryDirectory() as folder:
+                    self.props.export_path = folder
+                    self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
+                    stls = list(Path(folder).glob("*.stl"))
+                    self.assertEqual(len(stls), 4)
+                    for stl in stls:
+                        self.assertTrue(all(length < 45.001 for length in stl_size_mm(stl)))
+
+    def test_dovetails_repeat_every_two_units_and_cover_the_last_cell(self):
+        cases = ((4, False), (5, False), (6, False), (6, True))
+        for axis, (length, magnets) in product((0, 1), cases):
+            with self.subTest(split_axis=axis, edge_units=length, magnets=magnets):
+                self.setUp()
+                self.props.baseplate_dovetails = True
+                self.props.use_magnets = magnets
+                self.props.x, self.props.y = (2, length) if axis == 0 else (length, 2)
+                bed = (45, 42 * length) if axis == 0 else (42 * length, 45)
+                self.set_bed(*bed)
+                self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+                parts = generated_objects("Gridfinity_Baseplate")
+                self.assertEqual(len(parts), 2)
+                tab, slot = sorted(parts, key=lambda obj: obj.location[axis])
+                for obj in parts:
+                    self.assert_printable(obj, *bed)
+                points = [tab.matrix_world @ vertex.co for vertex in tab.data.vertices]
+                tips = sorted(point[1 - axis] * 1000 for point in points if point[axis] > 0.0009)
+                groups = [[tips[0]]]
+                for point in tips[1:]:
+                    if point - groups[-1][-1] > 15:
+                        groups.append([])
+                    groups[-1].append(point)
+                self.assertEqual(len(groups), (length + 1) // 2)
+                edge_start = -21 * length
+                socket = world_bvh(slot)
+                for index, group in enumerate(groups):
+                    self.assertGreater(group[0], edge_start + index * 84)
+                    self.assertLess(group[-1], min(edge_start + (index + 1) * 84, -edge_start))
+                    center = (group[0] + group[-1]) / 2
+                    self.assertAlmostEqual(center, edge_start + 21 + index * 84, places=2)
+                    origin = [0, 0, 0.0045]
+                    origin[axis] = 0.001
+                    origin[1 - axis] = center / 1000
+                    direction = [0, 0, 0]
+                    direction[axis] = 1
+                    hit = socket.ray_cast(origin, direction)[0]
+                    self.assertIsNotNone(hit)
+                    self.assertAlmostEqual(hit[axis] * 1000, 2.4, places=2)
+
+    def test_dovetails_use_smaller_profiles_when_needed_to_preserve_the_cut_plan(self):
+        self.props.baseplate_dovetails = True
+        self.props.x, self.props.y = 4, 1
+        self.set_bed(85.6, 42)
+        self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+        parts = generated_objects("Gridfinity_Baseplate")
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            self.assert_printable(part, 85.6, 42)
+        self.assertAlmostEqual(max(bounds_mm(part)[0][1] for part in parts), 84, places=3)
+
+    def test_dovetail_slides_in_vertically_and_catches_when_pulled_sideways(self):
+        self.props.baseplate_dovetails = True
+        self.props.x, self.props.y = 2, 1
+        self.set_bed(45, 42)
+        self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+        tab, slot = sorted(generated_objects("Gridfinity_Baseplate"), key=lambda obj: obj.location.x)
+
+        z = slot.location.z
+        for offset in (0.005, 0.004, 0.003, 0.002, 0.001, 0.0005, 0):
+            slot.location.z = z + offset
+            self.assertLess(overlap_mm3(tab, slot), 0.001)
+        slot.location.x += 0.0013
+        self.assertGreater(overlap_mm3(tab, slot), 0.1)
+
+    def test_dovetails_on_crossing_drawer_cuts_keep_printable_connected_parts(self):
+        self.props.baseplate_dovetails = True
+        cases = (
+            ((83, 121), (46, 87), True, True),
+            ((92, 84), (85, 45), False, True),
+            ((94, 84), (85, 45), False, False),
+        )
+        for drawer, bed, magnets, filled in cases:
+            with self.subTest(drawer=drawer, magnets=magnets, filled=filled):
+                self.props.drawer_x, self.props.drawer_y = drawer
+                self.props.use_magnets = magnets
+                self.props.use_infill = filled
+                self.set_bed(*bed)
+                self.assertEqual(bpy.ops.gridfinity.create_drawer_fitted_grid(), {"FINISHED"})
+                parts = generated_objects("Gridfinity_Drawer_Grid")
+                self.assertEqual(len(parts), 4)
+                for part in parts:
+                    self.assert_printable(part, *bed)
+                    self.assertEqual(addon.operators.dovetails._component_count(part.data), 1)
+                for axis, expected in enumerate(drawer):
+                    intervals = [bounds_mm(part)[axis] for part in parts]
+                    self.assertAlmostEqual(max(upper for _, upper in intervals) - min(lower for lower, _ in intervals),
+                                           expected, places=3)
+                for part in parts:
+                    bpy.data.objects.remove(part, do_unlink=True)
+
+    def test_dovetails_leave_a_fitting_plate_unsplit_and_clean_up_if_there_is_no_space(self):
+        self.props.baseplate_dovetails = True
+        self.set_bed(126, 84)
+        self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+        plate, = generated_objects("Gridfinity_Baseplate")
+        self.assertEqual(tuple(tuple(round(v, 3) for v in interval) for interval in bounds_mm(plate)),
+                         ((-63, 63), (-42, 42)))
+        mesh_count = len(bpy.data.meshes)
+        self.set_bed(42, 42)
+        with self.assertRaisesRegex(RuntimeError, r"(?i)dovetail"):
+            bpy.ops.gridfinity.create_baseplate()
+        self.assertEqual(list(bpy.context.scene.objects), [plate])
+        self.assertEqual(len(bpy.data.meshes), mesh_count)
+
     def test_stacking_and_drawer_variants_fit_and_remain_manifold(self):
         for mode, prefix in (
             ("create_stacking_lip_array", "Gridfinity_Lip_Array"),
@@ -171,21 +363,127 @@ class PrintBedTest(unittest.TestCase):
                             self.assertLessEqual(width, 90.001)
                             self.assertLessEqual(depth, 60.001)
 
-    def test_combined_operators_split_only_the_baseplate(self):
-        for name, prefix in (
-            ("create_baseplate_with_bin", "Gridfinity_Complete_Box"),
-            ("create_baseplate_with_solid_bin", "Gridfinity_Complete_SolidBox"),
+    def test_oversized_boxes_split_and_export_as_individual_millimeter_parts(self):
+        for name, prefix, combined in (
+            ("create_bin", "Gridfinity_Box", False),
+            ("create_solid_bin", "Gridfinity_Complete_SolidBox", False),
+            ("create_baseplate_with_bin", "Gridfinity_Complete_Box", True),
+            ("create_baseplate_with_solid_bin", "Gridfinity_Complete_SolidBox", True),
         ):
             with self.subTest(operator=name):
                 self.setUp()
-                self.set_bed(84, 84)
-                self.props.use_magnets = True
+                self.set_bed(85, 84)
                 self.assertEqual(getattr(bpy.ops.gridfinity, name)(), {"FINISHED"})
-                self.assertEqual(len(generated_objects(prefix)), 1)
-                parts = generated_objects("Gridfinity_Baseplate")
+                parts = generated_objects(prefix)
                 self.assertEqual(len(parts), 2)
                 for part in parts:
-                    self.assert_printable(part, 84, 84)
+                    self.assert_printable(part, 85, 84)
+                for axis, size in enumerate((125.5, 83.5)):
+                    intervals = [bounds_mm(part)[axis] for part in parts]
+                    self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals), size, places=3)
+                with tempfile.TemporaryDirectory() as folder:
+                    self.props.export_path = folder
+                    self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
+                    files = list(Path(folder).glob("*.stl"))
+                    self.assertEqual(len(files), 4 if combined else 2)
+                    for path in files:
+                        width, depth = stl_size_mm(path)
+                        self.assertGreater(width, 40)
+                        self.assertGreater(depth, 80)
+                        self.assertLessEqual(width, 85.001)
+                        self.assertLessEqual(depth, 84.001)
+
+    def test_split_hollow_box_keeps_its_floor_wall_and_matching_joints(self):
+        self.props.x = self.props.y = 2
+        self.props.bin_wall_thickness = 1.2
+        self.set_bed(45, 84)
+        self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
+        left, right = sorted(generated_objects("Gridfinity_Box"), key=lambda obj: obj.location.x)
+        self.assertGreater(bounds_mm(left)[0][1], 1)
+        trees = [world_bvh(part) for part in (left, right)]
+        for x, tree in ((-.02, trees[0]), (.02, trees[1])):
+            floor = tree.ray_cast((x, 0, .1), (0, 0, -1))[0]
+            wall = tree.ray_cast((x, 0, .02), (0, 1, 0))[0]
+            self.assertAlmostEqual(floor.z * 1000, 5.95, places=3)
+            self.assertAlmostEqual(wall.y * 1000, 40.55, places=3)
+        tips = [left.matrix_world @ v.co for v in left.data.vertices]
+        tip = max(tips, key=lambda v: v.x)
+        nearby = [v.y for v in tips if v.x > .001 and abs(v.y - tip.y) < .010]
+        center = (min(nearby) + max(nearby)) / 2
+        point = (.001, center, .0053)
+        tab = trees[0].ray_cast(point, (0, 1, 0))[0]
+        slot = trees[1].ray_cast(point, (0, 1, 0))[0]
+        self.assertIsNotNone(tab)
+        self.assertIsNotNone(slot)
+        self.assertAlmostEqual((slot.y - tab.y) * 1000, .22, delta=.01)
+        z = right.location.z
+        for lift in (.05, .025, .01, .003, .001, 0):
+            right.location.z = z + lift
+            self.assertLess(overlap_mm3(left, right), .001)
+        right.location.x += .0013
+        self.assertGreater(overlap_mm3(left, right), .1)
+
+    def test_box_keeps_the_compartments_and_scoop_across_both_cut_axes(self):
+        self.props.x = self.props.y = 3
+        self.props.divisions_x = self.props.divisions_y = 2
+        self.props.bin_add_profile = self.props.bin_add_label_tab = self.props.use_scoop = True
+        self.props.label_text = "A"
+        self.set_bed(130, 130)
+        self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
+        original, = generated_objects("Gridfinity_Box")
+        baseline = world_bvh(original)
+        bpy.data.objects.remove(original, do_unlink=True)
+
+        self.set_bed(90, 90)
+        self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
+        parts = generated_objects("Gridfinity_Box")
+        self.assertEqual(len(parts), 4)
+        for part in parts:
+            self.assert_printable(part, 90, 90)
+        trees = [world_bvh(part) for part in parts]
+        for x, y in product((-.05, -.031, 0, .01, .04, .06), repeat=2):
+            origin, direction = (x, y, .08), (0, 0, -1)
+            expected = baseline.ray_cast(origin, direction)[0]
+            hits = [tree.ray_cast(origin, direction)[0] for tree in trees]
+            self.assertIsNotNone(expected)
+            self.assertAlmostEqual(max(hit.z for hit in hits if hit is not None), expected.z, delta=0.000001)
+
+    def test_box_can_split_on_a_bed_smaller_than_one_grid_unit(self):
+        self.props.x = self.props.y = 1
+        self.set_bed(25, 30)
+        self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
+        parts = generated_objects("Gridfinity_Box")
+        self.assertEqual(len(parts), 4)
+        for part in parts:
+            self.assert_printable(part, 25, 30)
+
+    def test_box_rejects_a_bed_too_small_for_joinable_segments(self):
+        self.props.x = self.props.y = 1
+        self.set_bed(1.01, 1.01)
+        mesh_count = len(bpy.data.meshes)
+        with self.assertRaisesRegex(RuntimeError, r"(?i)print bed.*joints"):
+            bpy.ops.gridfinity.create_bin()
+        self.assertFalse(bpy.context.scene.objects)
+        self.assertEqual(len(bpy.data.meshes), mesh_count)
+
+    def test_combined_creation_rolls_back_if_a_part_cannot_be_published(self):
+        for component in ("Gridfinity_Complete_Box", "Gridfinity_Baseplate"):
+            with self.subTest(component=component):
+                self.setUp()
+                self.set_bed(85, 84)
+                mesh_count = len(bpy.data.meshes)
+                center = addon.operators.center_origin_to_bounds
+
+                def center_or_fail(obj, *args):
+                    if obj.name.startswith(component) and "_Part_2_1" in obj.name:
+                        raise RuntimeError("Part publication failed.")
+                    return center(obj, *args)
+
+                with patch.object(addon.operators, "center_origin_to_bounds", center_or_fail):
+                    with self.assertRaisesRegex(RuntimeError, "Part publication failed"):
+                        bpy.ops.gridfinity.create_baseplate_with_bin()
+                self.assertFalse(bpy.context.scene.objects)
+                self.assertEqual(len(bpy.data.meshes), mesh_count)
 
     def test_large_magnet_baseplate_on_one_cell_bed(self):
         self.set_bed(42, 42)
