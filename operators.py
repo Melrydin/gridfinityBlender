@@ -30,19 +30,13 @@ def center_origin_to_bounds(obj, assembly_center=None):
     if not mesh.vertices:
         return
 
-    min_x = min(v.co.x for v in mesh.vertices)
-    max_x = max(v.co.x for v in mesh.vertices)
-    min_y = min(v.co.y for v in mesh.vertices)
-    max_y = max(v.co.y for v in mesh.vertices)
-    min_z = min(v.co.z for v in mesh.vertices)
+    (min_x, max_x), (min_y, max_y), (min_z, _) = print_bed.mesh_bounds(mesh)
 
     center_x = (min_x + max_x) / 2.0
     center_y = (min_y + max_y) / 2.0
     center = mathutils.Vector((center_x, center_y, min_z))
 
-    for v in mesh.vertices:
-        v.co -= center
-
+    mesh.transform(mathutils.Matrix.Translation(-center))
     mesh.update()
     if assembly_center is None:
         obj.location = (0.0, 0.0, min_z)
@@ -229,12 +223,13 @@ class GridfinityBaseOperator(bpy.types.Operator):
         try:
             if hollow and params['bin_add_label_tab']:
                 apply_tab_label(context, obj, params)
-            limits = print_bed.print_bed_limits(context)
+            props = context.scene.gridfinity
+            limits = print_bed.print_bed_limits(context) if props.split_to_fit_print_bed else ()
             bounds = print_bed.mesh_bounds(obj.data)
-            clearance = context.scene.gridfinity.dovetail_clearance / print_bed.METERS_TO_MM
-            grid_origin = tuple(-params[key] * geometry.GRIDFINITY_PITCH / 2 for key in ('nx', 'ny'))
             if any(upper - lower > limit + print_bed.BOUNDS_TOLERANCE
                    for (lower, upper), limit in zip(bounds, limits)):
+                clearance = props.dovetail_clearance / print_bed.METERS_TO_MM
+                grid_origin = tuple(-params[key] * geometry.GRIDFINITY_PITCH / 2 for key in ('nx', 'ny'))
                 spans = print_bed.plan_box(
                     bounds, grid_origin, limits, dovetails.MIN_REACH, dovetails.minimum_joint_space(clearance),
                 )
@@ -266,12 +261,13 @@ class GridfinityBaseOperator(bpy.types.Operator):
     def finalize_baseplate(self, context, obj, name, grid_size=None):
         segments = []
         try:
-            limits = print_bed.print_bed_limits(context)
-            bounds = print_bed.mesh_bounds(obj.data)
             props = context.scene.gridfinity
-            tab_reach = dovetails.MIN_REACH if props.baseplate_dovetails else 0.0
+            limits = print_bed.print_bed_limits(context) if props.split_to_fit_print_bed else ()
+            bounds = print_bed.mesh_bounds(obj.data)
+            tab_reach = dovetails.MIN_REACH if limits and props.baseplate_dovetails else 0.0
             if grid_size is None:
-                segments = print_bed.split_for_print_bed(context, obj, bounds, limits, tab_reach)
+                if limits:
+                    segments = print_bed.split_for_print_bed(context, obj, bounds, limits, tab_reach)
             else:
                 # The unit mesh is already in its final profile, including
                 # optional magnet pockets. Tiling translates it by exact pitch.

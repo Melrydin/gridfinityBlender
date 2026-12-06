@@ -1,5 +1,6 @@
 """Plan and cut Gridfinity meshes in their original coordinates."""
 
+from array import array
 from itertools import product
 from math import ceil, floor, isclose, isfinite
 
@@ -18,13 +19,16 @@ BOX_PART_MM_EXPORT = "gridfinity_box_part_mm_export"
 
 
 def mesh_bounds(mesh):
-    if not mesh.vertices:
+    vertices = mesh.vertices
+    if not vertices:
         raise ValueError("The model contains no mesh geometry.")
-    return [
-        (min(vertex.co[axis] for vertex in mesh.vertices),
-         max(vertex.co[axis] for vertex in mesh.vertices))
-        for axis in range(3)
-    ]
+    coordinates = array('f', [0.0]) * (3 * len(vertices))
+    vertices.foreach_get("co", coordinates)
+    bounds = []
+    for axis in range(3):
+        values = coordinates[axis::3]
+        bounds.append((min(values), max(values)))
+    return bounds
 
 
 def plan_axis(lower, upper, grid_origin, limit, tab_reach=0.0):
@@ -59,9 +63,9 @@ def print_bed_limits(context):
 
 
 def validate_printable(mesh, limits=()):
-    for (lower, upper), limit in zip(mesh_bounds(mesh), limits):
-        if upper - lower > limit + BOUNDS_TOLERANCE:
-            raise ValueError("A segment exceeds the print bed dimensions.")
+    if limits and any(upper - lower > limit + BOUNDS_TOLERANCE
+                      for (lower, upper), limit in zip(mesh_bounds(mesh), limits)):
+        raise ValueError("A segment exceeds the print bed dimensions.")
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
@@ -76,12 +80,28 @@ def validate_printable(mesh, limits=()):
         bm.free()
 
 
-def boolean_mesh(context, obj, cutter, operation):
+def boolean_solvers():
+    available = bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items
+    return ('MANIFOLD', 'EXACT') if 'MANIFOLD' in available else ('EXACT',)
+
+
+def solve_with_fallback(build):
+    solvers = boolean_solvers()
+    for solver in solvers[:-1]:
+        try:
+            return build(solver)
+        except (RuntimeError, ValueError):
+            # Each build owns and removes its failed meshes before retrying.
+            continue
+    return build(solvers[-1])
+
+
+def boolean_mesh(context, obj, cutter, operation, *, solver='EXACT'):
     modifier = obj.modifiers.new(name="Print Bed Boolean", type="BOOLEAN")
-    modifier.operation = operation
-    modifier.solver = 'EXACT'
-    modifier.object = cutter
     try:
+        modifier.operation = operation
+        modifier.solver = solver
+        modifier.object = cutter
         context.view_layer.update()
         depsgraph = context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
@@ -107,7 +127,7 @@ def boolean_mesh(context, obj, cutter, operation):
     return mesh
 
 
-def clip_to_box(context, obj, cutter, bounds):
+def clip_to_box(context, obj, cutter, bounds, *, solver='EXACT'):
     # Write explicit corner coordinates so neighboring cut faces use identical
     # floating-point coordinates on their common plane.
     bm = bmesh.new()
@@ -119,17 +139,20 @@ def clip_to_box(context, obj, cutter, bounds):
         bm.to_mesh(cutter.data)
     finally:
         bm.free()
-    return boolean_mesh(context, obj, cutter, 'INTERSECT')
+    return boolean_mesh(context, obj, cutter, 'INTERSECT', solver=solver)
 
 
 def tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach=0.0):
     """Build the same closed rectangular cell blocks that a grid-line cut would yield."""
-    origin = -GRIDFINITY_PITCH / 2
-    axes = [
-        [range(round((start - origin) / GRIDFINITY_PITCH), round((end - origin) / GRIDFINITY_PITCH))
-         for start, end in plan_axis(lower, upper, origin, limit, tab_reach)]
-        for (lower, upper), limit in zip(bounds, limits)
-    ]
+    if limits:
+        origin = -GRIDFINITY_PITCH / 2
+        axes = [
+            [range(round((start - origin) / GRIDFINITY_PITCH), round((end - origin) / GRIDFINITY_PITCH))
+             for start, end in plan_axis(lower, upper, origin, limit, tab_reach)]
+            for (lower, upper), limit in zip(bounds, limits)
+        ]
+    else:
+        axes = [[range(cells)] for cells in grid_size]
     unit = obj.data
     if grid_size == (1, 1):
         validate_printable(unit, limits)
@@ -215,9 +238,14 @@ def plan_box(bounds, grid_origin, limits, tab_reach, joint_space):
 def split_mesh(context, obj, bounds, limits, axis_spans):
     """Intersect the source solid with the planned row and column spans."""
     source_volume = validate_printable(obj.data)
+    return solve_with_fallback(
+        lambda solver: _split_mesh(context, obj, bounds, limits, axis_spans, source_volume, solver),
+    )
+
+
+def _split_mesh(context, obj, bounds, limits, axis_spans, source_volume, solver):
     cutter_mesh = bpy.data.meshes.new("Print Bed Cutter")
-    cutter = bpy.data.objects.new("Print Bed Cutter", cutter_mesh)
-    context.collection.objects.link(cutter)
+    cutter = None
     segments = []
     segment_volumes = []
     outer_box = [(lower - GRIDFINITY_PITCH, upper + GRIDFINITY_PITCH) for lower, upper in bounds]
@@ -234,7 +262,7 @@ def split_mesh(context, obj, bounds, limits, axis_spans):
             clip_bounds = outer_box[:]
             lower, upper = clip_bounds[axis]
             clip_bounds[axis] = (lower, plane) if keep_lower else (plane, upper)
-            mesh = clip_to_box(context, source, cutter, clip_bounds)
+            mesh = clip_to_box(context, source, cutter, clip_bounds, solver=solver)
             if not mesh.vertices:
                 # The last tile in a fitted drawer can contain only empty space.
                 bpy.data.meshes.remove(mesh)
@@ -247,15 +275,19 @@ def split_mesh(context, obj, bounds, limits, axis_spans):
                 segments.append((columns.start + 1, rows.start + 1, mesh))
                 segment_volumes.append(validate_printable(mesh, limits))
             else:
-                intermediate = bpy.data.objects.new("Print Bed Section", mesh)
-                context.collection.objects.link(intermediate)
+                intermediate = None
                 try:
+                    intermediate = bpy.data.objects.new("Print Bed Section", mesh)
+                    context.collection.objects.link(intermediate)
                     cut_region(intermediate, sub_indices)
                 finally:
-                    bpy.data.objects.remove(intermediate, do_unlink=True)
+                    if intermediate is not None:
+                        bpy.data.objects.remove(intermediate, do_unlink=True)
                     bpy.data.meshes.remove(mesh)
 
     try:
+        cutter = bpy.data.objects.new("Print Bed Cutter", cutter_mesh)
+        context.collection.objects.link(cutter)
         cut_region(obj, tuple(range(len(spans)) for spans in axis_spans))
         if not segments or not isclose(sum(segment_volumes), source_volume, rel_tol=0.00001, abs_tol=1e-12):
             raise ValueError("The print bed cuts did not preserve the complete model.")
@@ -264,6 +296,7 @@ def split_mesh(context, obj, bounds, limits, axis_spans):
             bpy.data.meshes.remove(mesh)
         raise
     finally:
-        bpy.data.objects.remove(cutter, do_unlink=True)
+        if cutter is not None:
+            bpy.data.objects.remove(cutter, do_unlink=True)
         bpy.data.meshes.remove(cutter_mesh)
     return segments

@@ -113,6 +113,9 @@ The intelligent fitting system automatically:
    in their assembled positions in Blender. **Batch Export STL** writes each
    visible baseplate part to its own STL file in millimeter scale.
 
+   **Split to Fit Print Bed** is enabled by default. Turn it off to generate
+   each box or baseplate as a single mesh at its full size.
+
    Enable **Baseplate Dovetail Joints** under **Grid Settings** to connect neighboring
    parts along their internal seams. Each two-unit span (84 mm) gets a joint,
    including a final shorter span with shared material. **Dovetail Clearance (mm)**

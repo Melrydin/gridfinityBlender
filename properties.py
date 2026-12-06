@@ -34,6 +34,11 @@ class GridfinityProperties(bpy.types.PropertyGroup):
         min=1,
         max=50
     )
+    split_to_fit_print_bed: bpy.props.BoolProperty(
+        name="Split to Fit Print Bed",
+        description="Split oversized boxes and baseplates into parts that fit the print bed",
+        default=True,
+    )
     print_bed_x: bpy.props.FloatProperty(
         name="Print Bed X",
         description="Usable print bed width in millimeters",

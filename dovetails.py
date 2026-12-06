@@ -1,5 +1,6 @@
 """Connect neighboring print-bed segments in assembled grid coordinates."""
 
+from array import array
 from dataclasses import dataclass, field
 from math import ceil, hypot
 
@@ -8,7 +9,7 @@ import bpy
 from mathutils.bvhtree import BVHTree
 
 from .geometry import GRIDFINITY_PITCH
-from .print_bed import BOUNDS_TOLERANCE, boolean_mesh, mesh_bounds, validate_printable
+from .print_bed import BOUNDS_TOLERANCE, boolean_mesh, mesh_bounds, solve_with_fallback, validate_printable
 
 
 MAX_REACH = 0.0022
@@ -31,6 +32,7 @@ class Segment:
     occupied: list
     tree: BVHTree
     component_count: int
+    volume: float
     joint_areas: list = field(default_factory=list)
 
 
@@ -124,7 +126,7 @@ def _joint_centers(donor, receiver, axis, direction, plane, span, profile, clear
             yield center, area
 
 
-def _join_neighbors(context, lower, upper, axis, limits, clearance, cutter, owned, spacing):
+def _join_neighbors(context, lower, upper, axis, limits, clearance, cutter, owned, spacing, solver):
     plane = lower.bounds[axis][1]
     if abs(upper.bounds[axis][0] - plane) > BOUNDS_TOLERANCE:
         return
@@ -141,10 +143,10 @@ def _join_neighbors(context, lower, upper, axis, limits, clearance, cutter, owne
         step = length / count
     for index in range(count):
         section = (span[0] + index * step, span[1] if index == count - 1 else span[0] + (index + 1) * step)
-        _join_section(context, lower, upper, axis, plane, section, limits, clearance, cutter, owned)
+        _join_section(context, lower, upper, axis, plane, section, limits, clearance, cutter, owned, solver)
 
 
-def _join_section(context, lower, upper, axis, plane, span, limits, clearance, cutter, owned):
+def _join_section(context, lower, upper, axis, plane, span, limits, clearance, cutter, owned, solver):
     cut_error = None
     for profile in PROFILES:
         reach, neck, head = profile
@@ -158,7 +160,7 @@ def _join_section(context, lower, upper, axis, plane, span, limits, clearance, c
             for center, area in _joint_centers(donor, receiver, axis, direction, plane, span, profile, clearance):
                 joint = Joint(axis, direction, plane, center, reach, neck, head)
                 try:
-                    _cut_joint(context, donor, receiver, joint, clearance, cutter, owned, limits)
+                    _cut_joint(context, donor, receiver, joint, clearance, cutter, owned, limits, solver)
                 except ValueError as error:
                     cut_error = error
                     continue
@@ -205,10 +207,13 @@ def _replace_mesh(obj, mesh, owned):
 
 
 def _component_count(mesh):
-    remaining = set(range(len(mesh.vertices)))
-    neighbors = [[] for _ in mesh.vertices]
-    for edge in mesh.edges:
-        start, end = edge.vertices
+    vertex_count = len(mesh.vertices)
+    remaining = set(range(vertex_count))
+    neighbors = [[] for _ in range(vertex_count)]
+    coordinates = array('i', [0]) * (2 * len(mesh.edges))
+    mesh.edges.foreach_get("vertices", coordinates)
+    endpoints = iter(coordinates)
+    for start, end in zip(endpoints, endpoints):
         neighbors[start].append(end)
         neighbors[end].append(start)
     count = 0
@@ -228,6 +233,7 @@ def _extend_tab_root(mesh, joint):
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
+        tab_volume = bm.calc_volume()
         roots = [face for face in bm.faces if all(
             abs(vertex.co[joint.axis] - joint.plane) <= BOUNDS_TOLERANCE for vertex in face.verts
         )]
@@ -247,30 +253,36 @@ def _extend_tab_root(mesh, joint):
         bmesh.ops.delete(bm, geom=[face for face in roots if face.is_valid], context='FACES')
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         bm.to_mesh(mesh)
+        return tab_volume
     finally:
         bm.free()
 
 
-def _cut_joint(context, donor, receiver, joint, clearance, cutter, owned, limits):
+def _cut_joint(context, donor, receiver, joint, clearance, cutter, owned, limits, solver):
     z_low, z_high = receiver.bounds[2]
     z_bounds = (z_low - STATION_SPACING, z_high + STATION_SPACING)
     profile_mesh = cutter.data
     candidates = []
     try:
         _write_prism(profile_mesh, joint, z_bounds, 0)
-        tab = boolean_mesh(context, receiver.obj, cutter, 'INTERSECT')
+        tab = boolean_mesh(context, receiver.obj, cutter, 'INTERSECT', solver=solver)
         try:
-            _extend_tab_root(tab, joint)
+            tab_volume = _extend_tab_root(tab, joint)
             cutter.data = tab
-            candidates.append(boolean_mesh(context, donor.obj, cutter, 'UNION'))
+            candidates.append(boolean_mesh(context, donor.obj, cutter, 'UNION', solver=solver))
         finally:
             cutter.data = profile_mesh
             bpy.data.meshes.remove(tab)
 
         _write_prism(profile_mesh, joint, z_bounds, clearance)
-        candidates.append(boolean_mesh(context, receiver.obj, cutter, 'DIFFERENCE'))
+        candidates.append(boolean_mesh(context, receiver.obj, cutter, 'DIFFERENCE', solver=solver))
+        volumes = [validate_printable(mesh, limits) for mesh in candidates]
+        added = volumes[0] - donor.volume
+        removed = receiver.volume - volumes[1]
+        # A closed result alone does not prove that the Boolean cut took effect.
+        if tab_volume <= 0 or min(added, removed) < tab_volume * 0.9:
+            raise ValueError("The Boolean operation did not form a complete dovetail.")
         for mesh, part in zip(candidates, (donor, receiver)):
-            validate_printable(mesh, limits)
             if _component_count(mesh) > part.component_count:
                 raise ValueError("The dovetail cut detached material from a segment.")
     except Exception:
@@ -282,10 +294,15 @@ def _cut_joint(context, donor, receiver, joint, clearance, cutter, owned, limits
     owned.update(candidates)
     _replace_mesh(donor.obj, union, owned)
     _replace_mesh(receiver.obj, slot, owned)
+    donor.volume, receiver.volume = volumes
 
 
 def add_joints(context, segments, limits, clearance, spacing=JOINT_SPACING):
     """Return joined meshes, keeping the input meshes intact if any operation fails."""
+    return solve_with_fallback(lambda solver: _add_joints(context, segments, limits, clearance, spacing, solver))
+
+
+def _add_joints(context, segments, limits, clearance, spacing, solver):
     parts = {}
     objects = []
     owned = set()
@@ -301,14 +318,16 @@ def add_joints(context, segments, limits, clearance, spacing=JOINT_SPACING):
             bounds = mesh_bounds(mesh)
             tree = BVHTree.FromPolygons([v.co[:] for v in mesh.vertices],
                                         [list(p.vertices) for p in mesh.polygons])
-            parts[column, row] = Segment(obj, bounds, bounds[:2], tree, _component_count(mesh))
+            parts[column, row] = Segment(
+                obj, bounds, bounds[:2], tree, _component_count(mesh), validate_printable(mesh),
+            )
 
         for (column, row), lower in parts.items():
             for axis, key in enumerate(((column + 1, row), (column, row + 1))):
                 upper = parts.get(key)
                 if upper is None:
                     continue
-                _join_neighbors(context, lower, upper, axis, limits, clearance, cutter, owned, spacing)
+                _join_neighbors(context, lower, upper, axis, limits, clearance, cutter, owned, spacing, solver)
 
         result = [(column, row, part.obj.data) for (column, row), part in parts.items()]
     except Exception:

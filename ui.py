@@ -50,10 +50,13 @@ class VIEW3D_PT_gridfinity_grid_settings(GRIDFINITY_PT_base, bpy.types.Panel):
 
         column.separator(factor=0.5)
 
-        column.prop(props, "print_bed_x", text="Print Bed X (mm)")
-        column.prop(props, "print_bed_y", text="Print Bed Y (mm)")
-        column.prop(props, "baseplate_dovetails")
-        column.prop(props, "dovetail_clearance", slider=True)
+        column.prop(props, "split_to_fit_print_bed")
+        split_settings = column.column(align=True)
+        split_settings.active = props.split_to_fit_print_bed
+        split_settings.prop(props, "print_bed_x", text="Print Bed X (mm)")
+        split_settings.prop(props, "print_bed_y", text="Print Bed Y (mm)")
+        split_settings.prop(props, "baseplate_dovetails")
+        split_settings.prop(props, "dovetail_clearance", slider=True)
 
         column.separator(factor=0.5)
 

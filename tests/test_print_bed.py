@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -96,6 +97,7 @@ class PrintBedTest(unittest.TestCase):
         self.props.use_magnets = False
         self.props.use_infill = False
         self.props.stackable_baseplate = False
+        self.props.split_to_fit_print_bed = True
         self.props.divisions_x = self.props.divisions_y = 1
         self.props.bin_add_profile = self.props.bin_add_label_tab = self.props.use_scoop = False
         self.props.label_text = ""
@@ -128,6 +130,30 @@ class PrintBedTest(unittest.TestCase):
         parts = generated_objects("Gridfinity_Baseplate")
         self.assertEqual(len(parts), 1)
         self.assert_printable(parts[0], 126, 84)
+
+    def test_splitting_can_be_turned_off_for_all_generators_that_use_the_print_bed(self):
+        for operator, prefixes in (
+            ("create_bin", ("Gridfinity_Box",)),
+            ("create_solid_bin", ("Gridfinity_Complete_SolidBox",)),
+            ("create_baseplate", ("Gridfinity_Baseplate",)),
+            ("create_baseplate_with_bin", ("Gridfinity_Baseplate", "Gridfinity_Complete_Box")),
+            ("create_baseplate_with_solid_bin", ("Gridfinity_Baseplate", "Gridfinity_Complete_SolidBox")),
+            ("create_stacking_lip_array", ("Gridfinity_Lip_Array",)),
+            ("create_drawer_fitted_grid", ("Gridfinity_Drawer_Grid",)),
+        ):
+            with self.subTest(operator=operator):
+                self.setUp()
+                self.set_bed(45, 50)
+                self.props.split_to_fit_print_bed = False
+                self.props.baseplate_dovetails = True
+                self.props.drawer_x, self.props.drawer_y = 120.5, 65.5
+                self.assertEqual(getattr(bpy.ops.gridfinity, operator)(), {"FINISHED"})
+                self.assertEqual(len(bpy.context.scene.objects), len(prefixes))
+                for prefix in prefixes:
+                    obj, = generated_objects(prefix)
+                    self.assertNotIn("_Part_", obj.name)
+                    self.assert_printable(obj, 126, 84)
+                    self.assertGreater(bounds_mm(obj)[0][1] - bounds_mm(obj)[0][0], 120)
 
     def test_split_axes_keep_assembled_grid_and_export_each_part(self):
         for x, y, x_sizes, y_sizes in (
@@ -494,6 +520,124 @@ class PrintBedTest(unittest.TestCase):
         self.assertEqual(len(parts), 64)
         for part in parts:
             self.assert_printable(part, 42, 42)
+
+    def test_large_magnet_baseplate_with_dovetails_remains_printable(self):
+        if "MANIFOLD" not in bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items:
+            self.skipTest("Blender has no Manifold Boolean solver")
+        self.set_bed(90, 90)
+        self.props.x = self.props.y = 8
+        self.props.use_magnets = self.props.baseplate_dovetails = True
+        self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+        parts = generated_objects("Gridfinity_Baseplate")
+        self.assertEqual(len(parts), 16)
+        for part in parts:
+            self.assert_printable(part, 90, 90)
+        for axis in (0, 1):
+            intervals = [bounds_mm(part)[axis] for part in parts]
+            self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals), 336, places=3)
+
+    def test_fast_grid_split_matches_exact_volume_and_bounds(self):
+        self.set_bed(90, 60)
+        self.props.use_magnets = self.props.use_infill = self.props.stackable_baseplate = True
+        results = []
+        for solver in ("EXACT", "MANIFOLD"):
+            if solver not in bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items:
+                self.skipTest(f"Blender has no {solver} Boolean solver")
+            with patch.object(addon.operators.print_bed, "boolean_solvers", return_value=(solver,)):
+                self.assertEqual(bpy.ops.gridfinity.create_stacking_lip_array(), {"FINISHED"})
+            parts = generated_objects("Gridfinity_Lip_Array")
+            results.append({
+                tuple(part.name.rsplit("_", 2)[-2:]): (
+                    bounds_mm(part), self.assert_printable(part, 90, 60),
+                )
+                for part in parts
+            })
+            for part in parts:
+                addon.operators.remove_mesh_object(part)
+        exact, fast = results
+        self.assertEqual(len(fast), 4)
+        self.assertEqual(fast.keys(), exact.keys())
+        for position, (bounds, volume) in fast.items():
+            exact_bounds, exact_volume = exact[position]
+            self.assertAlmostEqual(volume, exact_volume, delta=0.01)
+            for interval, exact_interval in zip(bounds, exact_bounds):
+                for value, reference in zip(interval, exact_interval):
+                    self.assertAlmostEqual(value, reference, places=3)
+
+    def test_invalid_fast_cut_retries_with_exact_and_cleans_up(self):
+        self.set_bed(90, 84)
+        print_bed = addon.operators.print_bed
+        clip = print_bed.clip_to_box
+        attempts = []
+        mesh_count = len(bpy.data.meshes)
+
+        def drop_fast_pieces(*args, solver):
+            attempts.append(solver)
+            if solver == "MANIFOLD":
+                return bpy.data.meshes.new("Empty test cut")
+            return clip(*args, solver=solver)
+
+        with patch.object(print_bed, "boolean_solvers", return_value=("MANIFOLD", "EXACT")):
+            with patch.object(print_bed, "clip_to_box", drop_fast_pieces):
+                self.assertEqual(bpy.ops.gridfinity.create_stacking_lip_array(), {"FINISHED"})
+        self.assertEqual(attempts, ["MANIFOLD", "MANIFOLD", "EXACT", "EXACT"])
+        self.assertEqual(len(generated_objects("Gridfinity_Lip_Array")), 2)
+        self.assertEqual(len(bpy.context.scene.objects), 2)
+        self.assertEqual(len(bpy.data.meshes), mesh_count + 2)
+
+    def test_an_unchanged_boolean_result_cannot_drop_a_dovetail(self):
+        self.props.x, self.props.y = 2, 1
+        self.props.baseplate_dovetails = True
+        self.set_bed(45, 42)
+        dovetails = addon.operators.dovetails
+        boolean = dovetails.boolean_mesh
+        union_solvers = []
+
+        def leave_first_union_unchanged(context, obj, cutter, operation, *, solver):
+            if operation == "UNION":
+                union_solvers.append(solver)
+                if len(union_solvers) == 1:
+                    return obj.data.copy()
+            return boolean(context, obj, cutter, operation, solver=solver)
+
+        with patch.object(dovetails, "boolean_mesh", leave_first_union_unchanged):
+            self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
+        first, _ = sorted(generated_objects("Gridfinity_Baseplate"), key=lambda obj: obj.location.x)
+        self.assertGreater(bounds_mm(first)[0][1], 1)
+        self.assertGreater(len(union_solvers), 1)
+
+    def test_split_retries_collection_link_failures_without_leaking_datablocks(self):
+        print_bed = addon.operators.print_bed
+        bpy.ops.mesh.primitive_cube_add(size=.084)
+        obj = bpy.context.object
+        bounds = print_bed.mesh_bounds(obj.data)
+        spans = tuple(((lower, 0), (0, upper)) for lower, upper in bounds[:2])
+        collection = bpy.context.collection
+        for prefix in ("Print Bed Cutter", "Print Bed Section"):
+            with self.subTest(prefix=prefix):
+                attempts = []
+                original_objects = set(bpy.data.objects)
+                original_meshes = set(bpy.data.meshes)
+
+                def link(part):
+                    if not attempts and part.name.startswith(prefix):
+                        attempts.append(part.name)
+                        raise RuntimeError("Simulated collection link failure")
+                    collection.objects.link(part)
+
+                context = SimpleNamespace(
+                    collection=SimpleNamespace(objects=SimpleNamespace(link=link)),
+                    evaluated_depsgraph_get=bpy.context.evaluated_depsgraph_get,
+                    view_layer=bpy.context.view_layer,
+                )
+                with patch.object(print_bed, "boolean_solvers", return_value=("EXACT", "EXACT")):
+                    parts = print_bed.split_mesh(context, obj, bounds, (.045, .045), spans)
+                self.assertEqual(len(attempts), 1)
+                self.assertEqual(len(parts), 4)
+                self.assertEqual(set(bpy.data.objects), original_objects)
+                self.assertEqual(set(bpy.data.meshes) - original_meshes, {mesh for _, _, mesh in parts})
+                for _, _, mesh in parts:
+                    bpy.data.meshes.remove(mesh)
 
     def test_unfilled_drawer_skips_empty_corner_of_cut_plan(self):
         self.props.drawer_x = self.props.drawer_y = 85
