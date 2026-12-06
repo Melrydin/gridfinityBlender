@@ -87,15 +87,12 @@ def apply_tab_label(context, target_obj, params):
     overrides = params['compartment_labels']
     default = params['label_text']
     labels = []
-    if (params['divisions_x'], params['divisions_y']) == (1, 1):
-        if default.strip():
-            labels.append((default, None))
-    else:
-        for surface in params.get('label_surfaces', []):
-            column, row = surface.compartment
-            text = overrides.get(f"{column}_{row}", default)
-            if text.strip():
-                labels.append((text, surface))
+    divided = (params['divisions_x'], params['divisions_y']) != (1, 1)
+    for surface in params.get('label_surfaces', []):
+        column, row = surface.compartment
+        text = overrides.get(f"{column}_{row}", default) if divided else default
+        if text.strip():
+            labels.append((text, surface))
     if not labels:
         return
 

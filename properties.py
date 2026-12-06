@@ -144,7 +144,7 @@ class GridfinityProperties(bpy.types.PropertyGroup):
     )
     bin_add_label_tab: bpy.props.BoolProperty(
         name="Add Label Tab",
-        description="Add an angled inner tab for adhesive labels",
+        description="Add a level label tab across the full width of each compartment",
         default=False
     )
     label_text: bpy.props.StringProperty(

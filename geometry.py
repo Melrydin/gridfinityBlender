@@ -42,8 +42,7 @@ SCOOP_CUT_TOLERANCE = 0.0000005
 
 # Label-Tab-Constants
 LABEL_TAB_HEIGHT = 0.01
-LABEL_TAB_ANGLE_DEPTH = 0.006
-LABEL_TAB_SIDE_MARGIN = 0.004
+LABEL_TAB_MAX_DEPTH = 0.006
 
 # Lid-Constants
 LID_PLUG_HEIGHT = 0.003
@@ -63,12 +62,9 @@ class LabelSurface:
     left: float
     right: float
     wall: float
-    bottom: float
     top: float
     depth: float
     compartment: tuple[int, int]
-    axis: int
-    direction: int
 
 
 @dataclass
@@ -223,22 +219,19 @@ def create_bin_mesh(
 
     bm, _ = _create_base_bin_geometry(nx, ny, height_mm)
     try:
-        divided_label = add_label_tab and divisions != (1, 1)
         cavities = _apply_top_inset_and_bevel(
             bm, thickness, extrude_depth, add_profile,
-            capture_opening=use_scoop, divisions=divisions,
+            capture_opening=use_scoop or add_label_tab, divisions=divisions,
         )
-        if divided_label:
+        if add_label_tab:
             for position, cavity in sorted(cavities.items()):
-                label = _apply_label_tab(bm, cavity, position)
-                if label is not None and label_surfaces is not None:
+                label = _apply_label_tab(bm, cavity, position, cavity_depth)
+                if label_surfaces is not None:
                     label_surfaces.append(label)
-        elif add_label_tab:
-            _apply_label_tab(bm)
         if use_scoop:
             for cavity in cavities.values():
                 _apply_finger_scoop(bm, cavity, cavity_depth)
-        if use_scoop or divided_label:
+        if use_scoop or add_label_tab:
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         return bm
     except Exception:
@@ -503,7 +496,7 @@ def _cavity_faces(bm: bmesh.types.BMesh, floor: float, rim: float) -> set[bmesh.
     tolerance = SCOOP_CUT_TOLERANCE
     cavity = {face for face in bm.faces if all(abs(vert.co.z - floor) <= tolerance for vert in face.verts)}
     if not cavity:
-        raise ValueError("Could not locate the bin floor for the finger scoop.")
+        raise ValueError("Could not locate the bin floor.")
 
     pending = list(cavity)
     while pending:
@@ -587,223 +580,94 @@ def _apply_bin_top_profile(
     profile_depth = BIN_PROFILE_DEPTH
     return top_face, profile_depth
 
-def _label_tab_heights(cavity_top, cavity_bottom):
-    top = cavity_top - 0.001
-    bottom = top - LABEL_TAB_HEIGHT
-    if bottom <= cavity_bottom:
-        bottom = cavity_bottom + 0.001
-    return bottom, top
+def _label_boundary_path(edges, start):
+    """Walk one of the two open edge chains around the label tab."""
+    path = [start]
+    current = start
+    for _ in range(len(edges)):
+        edge = next((edge for edge in current.link_edges if edge in edges), None)
+        if edge is None:
+            raise ValueError("Could not join the full-width label tab to the compartment walls.")
+        edges.remove(edge)
+        current = edge.other_vert(current)
+        path.append(current)
+    return path
 
 
-def _label_wall(bm, compartment):
-    (left, right), (front, back) = compartment.bounds
-    midpoint = (front + back) / 2
-    front_verts = [
-        vert for face in compartment.faces if face.normal.y > 0.999
-        and abs(face.calc_center_median().y - front) <= SCOOP_CUT_TOLERANCE
-        for vert in face.verts
-    ]
-    if front_verts and max(v.co.x for v in front_verts) - min(v.co.x for v in front_verts) >= 0.002:
-        return 1, 1, front, None, back - front
+def _apply_label_tab(bm, compartment, position, cavity_depth):
+    """Replace the front of the cavity with a level ledge and a sloped underside."""
+    tolerance = SCOOP_CUT_TOLERANCE
+    rim = max(point.z for point in compartment.opening)
+    clearance = min(0.001, cavity_depth / 4)
+    top = rim - clearance
+    bottom = max(top - LABEL_TAB_HEIGHT, rim - cavity_depth + clearance)
 
-    # A rounded corner bay may have no useful straight front. Put its
-    # label on the front half of a side wall, clear of the rear scoop.
-    candidates = []
-    for wall, direction in ((left, 1), (right, -1)):
-        faces = {
-            face for face in compartment.faces if face.normal.x * direction > 0.999
-            and abs(face.calc_center_median().x - wall) <= SCOOP_CUT_TOLERANCE
-        }
-        if faces:
-            ys = [vert.co.y for face in faces for vert in face.verts]
-            length = min(midpoint, max(ys)) - min(ys)
-            if length > SCOOP_CUT_TOLERANCE:
-                candidates.append((length, faces, wall, direction))
-    if candidates:
-        _, faces, wall, direction = max(candidates, key=lambda item: item[0])
-        compartment.faces |= _bisect_faces(bm, faces, (0, midpoint, 0), (0, 1, 0))
-        return 0, direction, wall, midpoint, right - left
-    if front_verts:
-        return 1, 1, front, None, back - front
-    raise ValueError("A compartment has no straight wall available for its label tab.")
+    cavity = compartment.faces or _cavity_faces(bm, rim - cavity_depth, rim)
+    cavity = _bisect_faces(bm, cavity, (0, 0, top), (0, 0, 1), snap=True)
+    below = {face for face in cavity if face.calc_center_median().z < top - tolerance}
+    # In a very shallow bin the ledge meets the lower wall fillet.
+    # Measure the width and depth at the ledge itself in that case too.
+    ys = [vert.co.y for face in below for vert in face.verts if abs(vert.co.z - top) <= tolerance]
+    if not ys:
+        raise ValueError("The bin is too shallow for a label tab.")
+    front, rear = min(ys), max(ys)
+    depth = min(LABEL_TAB_MAX_DEPTH, (rear - front) / 3, (top - bottom) / 2)
+    slope_origin = mathutils.Vector((0, front, bottom))
+    slope_normal = mathutils.Vector((0, 1, -depth / (top - bottom))).normalized()
+    below = _bisect_faces(bm, below, slope_origin, slope_normal, snap=True)
+    removed = {face for face in below if any(
+        slope_normal.dot(vert.co - slope_origin) < -tolerance for vert in face.verts
+    )}
+    boundary = {edge for face in removed for edge in face.edges
+                if any(neighbor not in removed for neighbor in edge.link_faces)}
+    top_edges = {edge for edge in boundary if all(abs(vert.co.z - top) <= tolerance for vert in edge.verts)}
+    slope_edges = boundary - top_edges
+    corners = {vert for edge in top_edges for vert in edge.verts} & {
+        vert for edge in slope_edges for vert in edge.verts
+    }
+    if len(corners) != 2:
+        raise ValueError("Could not join the full-width label tab to the compartment walls.")
 
+    start = min(corners, key=lambda vert: vert.co.x)
+    top_path = _label_boundary_path(top_edges, start)
+    slope_path = _label_boundary_path(slope_edges, start)
+    bmesh.ops.delete(bm, geom=list(removed), context='FACES')
+    compartment.faces = {face for face in cavity | below if face.is_valid}
+    compartment.faces.add(bm.faces.new(top_path))
+    compartment.faces.add(bm.faces.new(reversed(slope_path)))
 
-def _apply_label_tab(
-    bm: bmesh.types.BMesh, compartment: Optional[BinCavity] = None, position=(1, 1),
-) -> Optional[LabelSurface]:
-    """
-    Create a label tab on one interior wall of a bin or compartment.
-    """
-    bm.faces.ensure_lookup_table()
-    axis, direction, wall, y_limit, available_depth = (
-        _label_wall(bm, compartment) if compartment is not None else (1, 1, None, None, None)
-    )
-    across_axis = 1 - axis
-    tab_span = None
-
-    def is_front(face):
-        center = face.calc_center_median()
-        if face.normal[axis] * direction <= 0.999:
-            return False
-        if compartment is None:
-            return center.y < 0
-        return (abs(center[axis] - wall) <= SCOOP_CUT_TOLERANCE
-                and (y_limit is None or center.y < y_limit)
-                and (tab_span is None or tab_span[0] < center[across_axis] < tab_span[1]))
-
-    faces = compartment.faces if compartment is not None else bm.faces
-    front_faces = [face for face in faces if is_front(face) and face.calc_center_median().z > 0.005]
-
-    if not front_faces:
-        if compartment is not None:
-            raise ValueError("A compartment is too small for its label tab.")
-        return
-
-    if compartment is None:
-        front_faces = [max(front_faces, key=lambda f: f.calc_area())]
-    cavity_top_z = max(v.co.z for face in front_faces for v in face.verts)
-    cavity_bottom_z = min(v.co.z for face in front_faces for v in face.verts)
-
-    tab_angle_depth = LABEL_TAB_ANGLE_DEPTH
-    tab_bottom_z, tab_top_z = _label_tab_heights(cavity_top_z, cavity_bottom_z)
-    if compartment is not None:
-        tab_angle_depth = min(tab_angle_depth, available_depth / 3)
-        if tab_top_z - tab_bottom_z <= 0.001:
-            raise ValueError("The front compartment is too shallow for the label tab.")
-        tab_mid_z = (tab_bottom_z + tab_top_z) / 2
-        tab_angle_depth = min(tab_angle_depth, tab_mid_z - tab_bottom_z)
-        across = [vert.co[across_axis] for face in front_faces for vert in face.verts]
-        lower, upper = min(across), max(across)
-        margin = min(LABEL_TAB_SIDE_MARGIN, (upper - lower) / 4)
-        limits = (lower + margin, upper - margin)
-        normal = [0, 0, 0]
-        normal[across_axis] = 1
-        # Isolate a straight strip inside the wall so the extruded ends
-        # do not run into the compartment corners or change width with Z.
-        for limit in limits:
-            point = [0, 0, 0]
-            point[across_axis] = limit
-            compartment.faces |= _bisect_faces(
-                bm, {face for face in compartment.faces if face.is_valid and is_front(face)},
-                point, normal, snap=True,
-            )
-        tab_span = limits
-
-    cuts = (tab_bottom_z, tab_top_z) if compartment is None else (tab_bottom_z, tab_mid_z, tab_top_z)
-    for z in cuts:
-        if compartment is None:
-            cut_geometry = bm.faces[:] + bm.edges[:] + bm.verts[:]
-        else:
-            compartment.faces |= _bisect_faces(
-                bm, {face for face in compartment.faces if face.is_valid and is_front(face)},
-                (0, 0, z), (0, 0, 1),
-            )
-            continue
-        bmesh.ops.bisect_plane(bm, geom=cut_geometry, plane_co=(0, 0, z), plane_no=(0, 0, 1))
-
-    target_faces = [
-        f for f in faces
-        if f.is_valid and is_front(f)
-        and f.calc_center_median().z > tab_bottom_z + 0.0001
-        and f.calc_center_median().z < tab_top_z - 0.0001
-    ]
-
-    if not target_faces:
-        if compartment is not None:
-            raise ValueError("A compartment is too small for its label tab.")
-        return
-
-    tab_seam = {vert for face in target_faces for vert in face.verts}
-    extrude_res = bmesh.ops.extrude_face_region(bm, geom=target_faces)
-    extruded_verts = [elem for elem in extrude_res['geom'] if isinstance(elem, bmesh.types.BMVert)]
-    if compartment is not None:
-        compartment.faces.update(elem for elem in extrude_res['geom'] if isinstance(elem, bmesh.types.BMFace))
-
-    bmesh.ops.delete(bm, geom=target_faces, context='FACES_ONLY' if compartment is None else 'FACES')
-
-    min_x = min(v.co[across_axis] for v in extruded_verts)
-    max_x = max(v.co[across_axis] for v in extruded_verts)
-    if compartment is not None:
-        # The lower slope supports the upper, upward-facing label surface.
-        for vert in extruded_verts:
-            t = (vert.co.z - tab_bottom_z) / (tab_top_z - tab_bottom_z)
-            reach = 1 - abs(2 * t - 1)
-            vert.co[axis] += direction * reach * tab_angle_depth
-    else:
-        side_margin = LABEL_TAB_SIDE_MARGIN
-        bmesh.ops.translate(bm, vec=(0, tab_angle_depth, 0), verts=extruded_verts)
-        bottom_verts = [v for v in extruded_verts if abs(v.co.z - tab_bottom_z) < 0.0005]
-        bmesh.ops.translate(bm, vec=(0, -tab_angle_depth, 0), verts=bottom_verts)
-        left_top_verts = [v for v in extruded_verts if abs(v.co.x - min_x) < 0.0005 and v not in bottom_verts]
-        right_top_verts = [v for v in extruded_verts if abs(v.co.x - max_x) < 0.0005 and v not in bottom_verts]
-        bmesh.ops.translate(bm, vec=(side_margin, 0, 0), verts=left_top_verts)
-        bmesh.ops.translate(bm, vec=(-side_margin, 0, 0), verts=right_top_verts)
-
-    weld_verts = bm.verts if compartment is None else [
-        vert for vert in tab_seam.union(extruded_verts) if vert.is_valid
-    ]
-    bmesh.ops.remove_doubles(bm, verts=weld_verts, dist=0.00005)
-    if compartment is not None:
-        compartment.faces = {face for face in compartment.faces if face.is_valid}
-        return LabelSurface(min_x, max_x, wall,
-                            tab_mid_z, tab_top_z, tab_angle_depth, position, axis, direction)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # Find a rectangle inside the ledge to keep text clear of rounded corners.
+    sections = []
+    outline = [vert.co for vert in top_path]
+    for y in (front + depth / 4, front + depth * 3 / 4):
+        xs = [
+            a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
+            for a, b in zip(outline, outline[1:] + outline[:1])
+            if min(a.y, b.y) <= y < max(a.y, b.y)
+        ]
+        sections.append((min(xs), max(xs)))
+    left = max(section[0] for section in sections)
+    right = min(section[1] for section in sections)
+    return LabelSurface(left, right, front, top, depth, position)
 
 
 def create_tab_text_object(
-    params: Dict[str, Union[int, float, str, bool]], text: str, label: Optional[LabelSurface] = None,
+    params: Dict[str, Union[int, float, str, bool]], text: str, label: LabelSurface,
 ) -> bpy.types.Object:
-    """
-    Creates a text curve object positioned and rotated for the label tab.
-    Does not link to the scene or evaluate modifiers.
-    """
-
-    total_height = GRIDFINITY_BASE_HEIGHT + (params['height_mm'] * 0.001)
-    tab_top_z = total_height - 0.001
-    center_z = tab_top_z
-
-    depth_y = (params['ny'] * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
-    inner_front_y = -(depth_y / 2.0) + (params['thickness_mm'] * 0.001)
-    # Position the text slightly in front of the inner wall
-    text_offset_y = 0.0025
-    if params['bin_add_profile']:
-        center_z += -GRIDFINITY_BASE_HEIGHT  # Adjust Z for profile
-        text_offset_y += 0.0015  # Additional offset for profile
-    center_y = inner_front_y + text_offset_y
-
+    """Create an unlinked text curve centered on the level label tab."""
     curve = bpy.data.curves.new(type="FONT", name="LabelCurve")
     curve.body = text
     curve.align_x = 'CENTER'
     curve.align_y = 'CENTER'
-
-    # Extrude depth is half the wall thickness
-    extrude_depth = params['thickness_mm'] * 0.5 * 0.001
-    curve.extrude = extrude_depth
+    curve.extrude = min(params['thickness_mm'] * 0.5 * 0.001, label.depth / 2)
 
     text_obj = bpy.data.objects.new("LabelObj_Temp", curve)
-    text_obj.location = (0.0, center_y, center_z)
-
-    text_obj.scale = (TEXT_SCALE_FACTOR, TEXT_SCALE_FACTOR, 1.0)
-    text_obj.rotation_euler = (0.0, 0.0, math.radians(180))
-
-    if label is not None:
-        tab_height = label.top - label.bottom
-        angle = math.atan2(label.depth, tab_height)
-        inward = mathutils.Vector((0, 0, 0))
-        inward[label.axis] = label.direction
-        vertical = mathutils.Vector((0, 0, 1))
-        right = vertical.cross(inward)
-        up = vertical * math.cos(angle) - inward * math.sin(angle)
-        normal = inward * math.cos(angle) + vertical * math.sin(angle)
-        text_obj.rotation_euler = mathutils.Matrix((right, up, normal)).transposed().to_euler()
-        location = [0, 0, (label.bottom + label.top) / 2]
-        location[label.axis] = label.wall + label.direction * label.depth / 2
-        location[1 - label.axis] = (label.left + label.right) / 2
-        text_obj.location = location
-        scale = min(TEXT_SCALE_FACTOR, (label.right - label.left) * 0.4 / max(1, len(curve.body)), tab_height * 0.55)
-        text_obj.scale = (scale, scale, 1.0)
-
+    text_obj.location = ((label.left + label.right) / 2, label.wall + label.depth / 2, label.top)
+    text_obj.rotation_euler = (0.0, 0.0, math.pi)
+    scale = min(TEXT_SCALE_FACTOR, (label.right - label.left) * 0.4 / max(1, len(text)), label.depth * 0.55)
+    text_obj.scale = (scale, scale, 1.0)
     return text_obj
+
 
 def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: float, tolerance_mm: float) -> bmesh.types.BMesh:
     """

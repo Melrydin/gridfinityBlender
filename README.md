@@ -17,7 +17,7 @@ This addon streamlines the creation of professional-grade Gridfinity storage com
 - 📏 Millimeter-precise dimensions for perfect drawer fits
 - 🔄 Smart boolean operations for seamless geometry merging
 - 📦 Batch STL export with intelligent grouping
-- 🔌 Full compatibility with Blender 4.1+ and legacy versions
+- 🔌 Supports Blender 4.5 and newer
 
 ## Origin and Source
 
@@ -40,7 +40,7 @@ The Gridfinity organizational system was invented by Zack Freedman. Discover mor
 - **Baseplate + Hollow Bin:** Unified object with standard baseplate and hollow storage bin
 - **Baseplate + Solid Bin:** Unified object with baseplate and solid block (includes stacking rim)
 - **Optional Stacking Profiles:** Add standardized stacking profiles to bins and lids for seamless component stacking
-- **Optional Label Tabs:** Angled inner tabs on bin front walls for adhesive label placement
+- **Optional Label Tabs:** Level tabs span the full inside width of each compartment
 - **Finger Scoop** adds a ramp from the midpoint of each compartment to its rear rim. The front half stays flat for storage.
 - **Compartments X** and **Compartments Y** divide a hollow bin into equally sized compartments. A setting of 1 in both directions produces a single cavity. Dividers use the configured wall thickness.
 - **Stackable Baseplates:** Generate Gridfinity-profile underside for stacking multiple grids
@@ -124,10 +124,10 @@ The intelligent fitting system automatically:
 
 #### Creating Bins with Labels
 1. Set grid dimensions and customize height
-2. Enable **Add Label Tab** option for front wall tabs
-   - In a divided bin, each compartment gets a tab near its front. Enter shared **Default Text** or select a **Column** and **Row** to enter **Compartment Text**.
+2. Enable **Add Label Tab** to add a full-width tab at the front of each compartment
+   - In a divided bin, enter shared **Default Text** or select a **Column** and **Row** to enter **Compartment Text**.
 3. Generate your bins
-4. After printing, apply adhesive labels to the angled tabs
+4. After printing, apply adhesive labels to the tabs
 5. Labels won't interfere with insertion/removal
 
 #### Creating Fitted Lids
@@ -160,8 +160,8 @@ The intelligent fitting system automatically:
 - **Perfect Alignment:** Automatic positioning ensures clean, stable stacking
 
 ### Labeling System
-- **Built-in Label Tabs:** Optional angled inner tabs for adhesive label placement
-- **Front Wall Tabs:** Angled geometry prevents label edges from catching
+- **Built-in Label Tabs:** Optional inner tabs for adhesive label placement
+- **Tab Shape:** Level tops with sloped supports underneath
 
 ### Magnet Baseplate Support
 Full support for magnetic baseplate configurations enables compatible components with magnetic organizing systems.

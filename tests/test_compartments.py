@@ -189,11 +189,14 @@ class CompartmentTest(unittest.TestCase):
         self.props.divisions_x, self.props.divisions_y = 2, 3
         self.props.bin_add_profile = True
         self.props.use_scoop = True
-        self.props.label_style = "EMBOSSED"
         volumes = []
-        for enabled, text in ((False, ""), (True, ""), (True, "A")):
+        for enabled, text, style in (
+            (False, "", "EMBOSSED"), (True, "", "EMBOSSED"),
+            (True, "A", "EMBOSSED"), (True, "A", "DEBOSSED"),
+        ):
             self.props.bin_add_label_tab = enabled
             self.props.label_text = text
+            self.props.label_style = style
             self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
             obj = next(obj for obj in bpy.context.scene.objects if obj.name.startswith("Gridfinity_Box"))
             mesh = bmesh.new()
@@ -216,6 +219,7 @@ class CompartmentTest(unittest.TestCase):
                 bpy.data.meshes.remove(data)
         self.assertGreater(volumes[1], volumes[0])
         self.assertGreater(volumes[2], volumes[1] + 4)
+        self.assertLess(volumes[3], volumes[1] - 4)
 
     def test_individual_text_can_be_assigned_without_a_default_label(self):
         self.props.x = self.props.y = 2
@@ -260,27 +264,38 @@ class CompartmentTest(unittest.TestCase):
         finally:
             mesh.free()
 
-    def test_multiple_label_tabs_have_straight_parallel_sides(self):
-        labels = []
-        mesh = addon.geometry.create_bin_mesh(
-            2, 2, 42, 1.2, True, True, divisions_x=2, divisions_y=3, label_surfaces=labels,
-        )
-        try:
-            self.assert_closed_bin(mesh)
-            self.assertEqual(len(labels), 6)
-            tree = BVHTree.FromBMesh(mesh)
-            for label in labels:
-                self.assertEqual(label.axis, 1)
-                self.assertAlmostEqual(label.top, labels[0].top, places=6)
-                self.assertAlmostEqual(label.depth, labels[0].depth, places=6)
-                for fraction in (0.25, 0.75):
-                    y = label.wall + label.depth * fraction
-                    for x in (label.left + 0.0005, label.right - 0.0005):
-                        self.assertGreater(height_at(tree, x, y), 0.03)
-                    for x in (label.left - 0.0005, label.right + 0.0005):
-                        self.assertLess(height_at(tree, x, y), 0.01)
-        finally:
-            mesh.free()
+    def test_label_tabs_are_level_and_reach_both_side_walls(self):
+        cases = [
+            (stacking, divisions, 42, 1.2, 0.04135 if stacking else 0.04575)
+            for stacking, divisions in product((False, True), ((1, 1), (2, 3), (6, 1)))
+        ]
+        cases.append((True, (1, 1), 7, 2.5, 0.007325))
+        for stacking, divisions, height, thickness, top in cases:
+            with self.subTest(stacking=stacking, divisions=divisions, height=height):
+                width = 2 if divisions == (2, 3) else 1
+                kwargs = dict(
+                    add_profile=stacking, divisions_x=divisions[0], divisions_y=divisions[1],
+                )
+                labels = []
+                base = addon.geometry.create_bin_mesh(width, 2, height, thickness, **kwargs)
+                mesh = addon.geometry.create_bin_mesh(
+                    width, 2, height, thickness, add_label_tab=True, label_surfaces=labels, **kwargs,
+                )
+                try:
+                    self.assert_closed_bin(mesh)
+                    self.assertEqual(len(labels), divisions[0] * divisions[1])
+                    before, after = BVHTree.FromBMesh(base), BVHTree.FromBMesh(mesh)
+                    for label in labels:
+                        self.assertAlmostEqual(label.top, top, places=6)
+                        for fraction in (0.50, 0.80):
+                            y = label.wall + label.depth * fraction
+                            center = (label.left + label.right) / 2
+                            for side in (-1, 1):
+                                x = hit(before, (center, y, top), (side, 0, 0)).x - side * 0.00015
+                                self.assertAlmostEqual(height_at(after, x, y), top, places=6)
+                finally:
+                    base.free()
+                    mesh.free()
 
     def test_long_embossed_text_stays_attached_in_a_small_front_compartment(self):
         self.props.x = self.props.y = 1
