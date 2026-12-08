@@ -107,10 +107,11 @@ def dimension_cases():
                 size=(1, 1), bed=(25, 30), use_official_height=units is not None, gridfinity_z=units or 6,
                 bin_height=height, bin_wall_thickness=wall, dovetail_clearance=clearance,
             ))
-    for magnets, joints in product((False, True), repeat=2):
+    for (size, bed), (magnets, joints) in product((((8, 8), (90, 90)), ((20, 20), (220, 220))),
+                                                  product((False, True), repeat=2)):
         name = flag_name((magnets, joints), ("magnets", "joints"))
-        yield Case(f"baseplate/8x8/{name}", "create_baseplate", settings(
-            size=(8, 8), bed=(90, 90), use_magnets=magnets, baseplate_dovetails=joints,
+        yield Case(f"baseplate/{size[0]}x{size[1]}/{name}", "create_baseplate", settings(
+            size=size, bed=bed, use_magnets=magnets, baseplate_dovetails=joints,
         ))
     for joints in (False, True):
         joint_mode = "joints" if joints else "no-joints"
