@@ -334,7 +334,7 @@ class PrintBedTest(unittest.TestCase):
                 self.assertEqual(len(parts), 4)
                 for part in parts:
                     self.assert_printable(part, *bed)
-                    self.assertEqual(addon.operators.dovetails._component_count(part.data), 1)
+                    self.assertEqual(addon.dovetail_cut._component_count(part.data), 1)
                 for axis, expected in enumerate(drawer):
                     intervals = [bounds_mm(part)[axis] for part in parts]
                     self.assertAlmostEqual(max(upper for _, upper in intervals) - min(lower for lower, _ in intervals),
@@ -590,7 +590,7 @@ class PrintBedTest(unittest.TestCase):
         self.props.x, self.props.y = 2, 1
         self.props.baseplate_dovetails = True
         self.set_bed(45, 42)
-        dovetails = addon.operators.dovetails
+        dovetails = addon.dovetail_cut
         boolean = dovetails.boolean_mesh
         union_solvers = []
 

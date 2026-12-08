@@ -4,11 +4,10 @@ from array import array
 from itertools import product
 from math import ceil, floor, isclose, isfinite
 
-import bpy
 import bmesh
+import bpy
 
 from .geometry import GRIDFINITY_PITCH, tile_baseplate_mesh
-
 
 METERS_TO_MM = 1000.0
 # Blender stores mesh coordinates as float32. Allow up to one micrometer
@@ -62,7 +61,7 @@ def print_bed_limits(context):
     return limits
 
 
-def validate_printable(mesh, limits=()):
+def validate_printable(mesh: bpy.types.Mesh, limits: tuple = ()) -> float:
     if limits and any(upper - lower > limit + BOUNDS_TOLERANCE
                       for (lower, upper), limit in zip(mesh_bounds(mesh), limits)):
         raise ValueError("A segment exceeds the print bed dimensions.")

@@ -84,10 +84,15 @@ class PhaseTimer:
 
     def __init__(self, addon):
         geometry, operators, bed, joints = (addon.geometry, addon.operators, addon.print_bed, addon.dovetails)
+        # Modules that imported these functions by name keep their own reference, so patch each of them.
+        users = (bed, addon.dovetail_cut, addon.dovetail_patch)
         boolean = self.wrap(bed.boolean_mesh, "boolean")
-        bed.boolean_mesh = joints.boolean_mesh = boolean
         validation = self.wrap(bed.validate_printable, "mesh_validation")
-        bed.validate_printable = joints.validate_printable = validation
+        for module in users:
+            for attribute, wrapper in (("boolean_mesh", boolean), ("validate_printable", validation)):
+                if hasattr(module, attribute):
+                    setattr(module, attribute, wrapper)
+        joints.validate_printable = validation
         for module, attribute, name in (
             (geometry, "create_bin_mesh", "hollow_geometry"),
             (geometry, "create_solid_bin_mesh", "solid_geometry"),
@@ -96,7 +101,7 @@ class PhaseTimer:
             (bed, "tile_for_print_bed", "baseplate_tiling"),
             (bed, "split_mesh", "mesh_splitting"),
             (joints, "add_joints", "dovetail_generation"),
-            (joints, "_cut_joint", "dovetail_attempt"),
+            (joints, "cut_joint", "dovetail_attempt"),
         ):
             setattr(module, attribute, self.wrap(getattr(module, attribute), name))
         self.reset()
