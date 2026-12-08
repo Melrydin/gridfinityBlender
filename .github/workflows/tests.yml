@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLENDER_VERSION: 4.5.7
+  BLENDER_DIRECTORY: blender-4.5.7-linux-x64
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/blender"
+          curl -fsSL "https://download.blender.org/release/Blender4.5/${BLENDER_DIRECTORY}.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP/blender"
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6
+
+      - name: Run tests and benchmarks
+        env:
+          BLENDER: ${{ runner.temp }}/blender/${{ env.BLENDER_DIRECTORY }}/blender
+        run: python3 tests/run_all.py --benchmarks
