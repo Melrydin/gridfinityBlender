@@ -83,7 +83,13 @@ class DovetailQualityTest(GridfinityCase):
     def test_large_filled_lip_array_has_no_zero_area_triangles(self):
         # The full-mesh cut leaves 111 slivers here.
         parts = self.split_parts(
-            "create_stacking_lip_array", 8, 8, 90.0, use_magnets=True, use_infill=True, stackable_baseplate=True,
+            "create_stacking_lip_array",
+            8,
+            8,
+            90.0,
+            use_magnets=True,
+            use_infill=True,
+            stackable_baseplate=True,
         )
         totals = [sum(column) for column in zip(*(mesh_defects(part) for part in parts), strict=True)]
         self.assertEqual(totals[0], 0)
@@ -105,7 +111,13 @@ class DovetailQualityTest(GridfinityCase):
     def test_failing_windows_fall_back_to_the_full_mesh_cut_without_moving_joints(self):
         def build():
             return self.split_parts(
-                "create_stacking_lip_array", 8, 8, 90.0, use_magnets=True, use_infill=True, stackable_baseplate=True,
+                "create_stacking_lip_array",
+                8,
+                8,
+                90.0,
+                use_magnets=True,
+                use_infill=True,
+                stackable_baseplate=True,
             )
 
         _, expected = self.record_joints(build)

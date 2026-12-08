@@ -20,35 +20,34 @@ INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 class GRIDFINITY_OT_batch_export(bpy.types.Operator):
     bl_idname = "gridfinity.batch_export"
     bl_label = "Batch Export Gridfinity"
-    bl_options = {'REGISTER'}
+    bl_options = {"REGISTER"}
 
     def execute(self, context: bpy.types.Context) -> Set[str]:
         try:
             export_path = self.validate_export_path(context)
             if export_path is None:
-                return {'CANCELLED'}
+                return {"CANCELLED"}
 
             objects, hidden_count = collect_exportable_objects(context)
             if not objects:
-                self.report({'WARNING'}, "No visible Gridfinity mesh objects found")
-                return {'CANCELLED'}
+                self.report({"WARNING"}, "No visible Gridfinity mesh objects found")
+                return {"CANCELLED"}
             if hidden_count:
-                self.report({'WARNING'}, f"Skipped {hidden_count} hidden Gridfinity objects")
+                self.report({"WARNING"}, f"Skipped {hidden_count} hidden Gridfinity objects")
 
             units = group_export_units(objects)
             exported_count = self.export_units(context, units, export_path)
             if exported_count != len(units):
-                return {'CANCELLED'}
+                return {"CANCELLED"}
 
-            self.report({'INFO'}, f"Successfully exported {exported_count} STL files")
+            self.report({"INFO"}, f"Successfully exported {exported_count} STL files")
             logger.info(f"Successfully exported {exported_count} STL files")
-            return {'FINISHED'}
+            return {"FINISHED"}
 
         except Exception as e:
             logger.error(f"Error during batch export: {str(e)}")
-            self.report({'ERROR'}, f"Export failed: {str(e)}")
-            return {'CANCELLED'}
-
+            self.report({"ERROR"}, f"Export failed: {str(e)}")
+            return {"CANCELLED"}
 
     def validate_export_path(self, context: bpy.types.Context) -> str | None:
         try:
@@ -56,7 +55,7 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
             export_path = bpy.path.abspath(props.export_path)
 
             if not os.path.isdir(export_path):
-                self.report({'ERROR'}, "Target directory does not exist")
+                self.report({"ERROR"}, "Target directory does not exist")
                 logger.warning("Target directory does not exist")
                 return None
 
@@ -64,9 +63,8 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
 
         except Exception as e:
             logger.error(f"Error validating export path: {str(e)}")
-            self.report({'ERROR'}, f"Invalid export path: {str(e)}")
+            self.report({"ERROR"}, f"Invalid export path: {str(e)}")
             return None
-
 
     def export_units(
         self, context: bpy.types.Context, units: List[Tuple[str, List[bpy.types.Object]]], export_path: str
@@ -87,7 +85,7 @@ class GRIDFINITY_OT_batch_export(bpy.types.Operator):
                 exported_count += 1
         except Exception as e:
             logger.error(f"Error exporting {current_name}: {str(e)}")
-            self.report({'ERROR'}, f"Failed to export {current_name}: {str(e)}")
+            self.report({"ERROR"}, f"Failed to export {current_name}: {str(e)}")
         finally:
             restore_selection(context, original_selected, original_active)
 
@@ -112,21 +110,21 @@ def group_export_units(objects: List[bpy.types.Object]) -> List[Tuple[str, List[
 
 
 def export_objects(context: bpy.types.Context, objects: List[bpy.types.Object], filepath: str) -> None:
-    bpy.ops.object.select_all(action='DESELECT')
+    bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
     context.view_layer.objects.active = objects[0]
 
     # Geometry is in meters; slicers expect millimeters.
     result = bpy.ops.wm.stl_export(filepath=filepath, export_selected_objects=True, global_scale=METERS_TO_MM)
-    if 'FINISHED' not in result:
+    if "FINISHED" not in result:
         raise RuntimeError(f"STL export was cancelled for {objects[0].name}")
 
 
 def restore_selection(
     context: bpy.types.Context, selected: List[bpy.types.Object], active: bpy.types.Object | None
 ) -> None:
-    bpy.ops.object.select_all(action='DESELECT')
+    bpy.ops.object.select_all(action="DESELECT")
     for obj in selected:
         try:
             obj.select_set(True)
@@ -175,6 +173,6 @@ def safe_filename(name: str) -> str:
 
 def is_gridfinity_object(obj: bpy.types.Object) -> bool:
     try:
-        return obj.type == 'MESH' and obj.name.lower().startswith("gridfinity")
+        return obj.type == "MESH" and obj.name.lower().startswith("gridfinity")
     except Exception:
         return False

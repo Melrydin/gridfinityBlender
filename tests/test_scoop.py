@@ -72,7 +72,8 @@ class ScoopTest(unittest.TestCase):
             planes.append(plane)
             for face in faces:
                 self.assertGreaterEqual(
-                    max(vert.co.y for vert in face.verts), plane - geometry.SCOOP_CUT_TOLERANCE,
+                    max(vert.co.y for vert in face.verts),
+                    plane - geometry.SCOOP_CUT_TOLERANCE,
                 )
             return bisect(bm, faces, point, normal, **kwargs)
 
@@ -113,7 +114,8 @@ class ScoopTest(unittest.TestCase):
                                     continue
                                 with self.subTest(y=y, x=side * x):
                                     self.assertGreaterEqual(
-                                        surface_height(tree, side * x, y), center - 0.000015,
+                                        surface_height(tree, side * x, y),
+                                        center - 0.000015,
                                         "Scoop has a low channel alongside the rear ramp",
                                     )
                 finally:
@@ -136,8 +138,9 @@ class ScoopTest(unittest.TestCase):
             tree = BVHTree.FromBMesh(mesh)
             floor, rim = 0.00595, 0.04675
             start, rear = 0, 0.01955
-            heights = [surface_height(tree, 0, start + (rear - start) * fraction)
-                       for fraction in (0, 0.25, 0.5, 0.75, 0.98)]
+            heights = [
+                surface_height(tree, 0, start + (rear - start) * fraction) for fraction in (0, 0.25, 0.5, 0.75, 0.98)
+            ]
             self.assertLess(heights[2], floor + (rim - floor) * 0.2)
             self.assertAlmostEqual(surface_height(tree, 0, -0.009), floor, places=6)
             self.assertGreater(heights[-1], floor + (rim - floor) * 0.75)
@@ -171,17 +174,18 @@ class ScoopTest(unittest.TestCase):
                         self.assertLess(side_height, heights[2] + 0.001)
                     front_bevel = surface_height(before, 0, -rear + 0.0002)
                     self.assertGreater(front_bevel, floor + 0.0002)
-                    self.assertAlmostEqual(surface_height(after, 0, -rear + 0.0002),
-                                           front_bevel, delta=0.000005)
+                    self.assertAlmostEqual(surface_height(after, 0, -rear + 0.0002), front_bevel, delta=0.000005)
                     for axis in (0, 1, 2):
                         for extreme in (min, max):
-                            self.assertAlmostEqual(extreme(v.co[axis] for v in scoop.verts),
-                                                   extreme(v.co[axis] for v in baseline.verts), places=6)
+                            self.assertAlmostEqual(
+                                extreme(v.co[axis] for v in scoop.verts),
+                                extreme(v.co[axis] for v in baseline.verts),
+                                places=6,
+                            )
                     if stacking:
                         # The central rear reveal and the complete stacking rim stay in place.
                         y = (depth * 0.042 - 0.0005) / 2 - 0.001
-                        self.assertAlmostEqual(surface_height(after, 0, y),
-                                               surface_height(before, 0, y), places=6)
+                        self.assertAlmostEqual(surface_height(after, 0, y), surface_height(before, 0, y), places=6)
                 finally:
                     baseline.free()
                     scoop.free()
@@ -195,8 +199,10 @@ class ScoopTest(unittest.TestCase):
         self.props.use_official_height = True
         self.props.gridfinity_z = 6
 
-        for operator, prefix in ((bpy.ops.gridfinity.create_bin, "Gridfinity_Box"),
-                                 (bpy.ops.gridfinity.create_baseplate_with_bin, "Gridfinity_Complete_Box")):
+        for operator, prefix in (
+            (bpy.ops.gridfinity.create_bin, "Gridfinity_Box"),
+            (bpy.ops.gridfinity.create_baseplate_with_bin, "Gridfinity_Complete_Box"),
+        ):
             volumes = []
             for enabled in (False, True):
                 self.props.use_scoop = enabled
@@ -257,8 +263,8 @@ class ScoopTest(unittest.TestCase):
         bmesh.ops.translate(divider_mesh, vec=(0, 0, 0.0165), verts=divider_mesh.verts)
         divider = addon.operators.create_object_from_bmesh("Divider", divider_mesh, bpy.context.collection)
         modifier = bin_obj.modifiers.new(name="Divider", type="BOOLEAN")
-        modifier.operation = 'UNION'
-        modifier.solver = 'EXACT'
+        modifier.operation = "UNION"
+        modifier.solver = "EXACT"
         modifier.object = divider
         bpy.context.view_layer.update()
         addon.operators.apply_modifiers_via_depsgraph(bin_obj, bpy.context.evaluated_depsgraph_get())

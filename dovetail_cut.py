@@ -88,7 +88,7 @@ def _component_count(mesh: bpy.types.Mesh) -> int:
     vertex_count = len(mesh.vertices)
     parents = list(range(vertex_count))
     sizes = [1] * vertex_count
-    edge_vertices = array('i', [0]) * (2 * len(mesh.edges))
+    edge_vertices = array("i", [0]) * (2 * len(mesh.edges))
     mesh.edges.foreach_get("vertices", edge_vertices)
     endpoints = iter(edge_vertices)
 
@@ -106,9 +106,11 @@ def _component_count(mesh: bpy.types.Mesh) -> int:
 
 
 def _root_faces(bm: bmesh.types.BMesh, joint: Joint) -> list:
-    roots = [face for face in bm.faces if all(
-        abs(vertex.co[joint.axis] - joint.plane) <= BOUNDS_TOLERANCE for vertex in face.verts
-    )]
+    roots = [
+        face
+        for face in bm.faces
+        if all(abs(vertex.co[joint.axis] - joint.plane) <= BOUNDS_TOLERANCE for vertex in face.verts)
+    ]
     if not roots:
         raise ValueError("The dovetail tab could not be connected to its segment.")
     return roots
@@ -122,11 +124,11 @@ def _extrude_roots(bm: bmesh.types.BMesh, roots: list, joint: Joint) -> None:
     # against flat reference faces on the next Boolean operation.
     taper = min(0.1, SEAM_OVERLAP / (2 * max(high - low, BOUNDS_TOLERANCE)))
     result = bmesh.ops.extrude_face_region(bm, geom=roots)
-    for elem in result['geom']:
+    for elem in result["geom"]:
         if isinstance(elem, bmesh.types.BMVert):
             elem.co[joint.axis] = joint.plane - joint.direction * SEAM_OVERLAP
             elem.co.z += (midpoint - elem.co.z) * taper
-    bmesh.ops.delete(bm, geom=[face for face in roots if face.is_valid], context='FACES')
+    bmesh.ops.delete(bm, geom=[face for face in roots if face.is_valid], context="FACES")
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
 
 
@@ -156,14 +158,14 @@ def _boolean_cut(tools: Tools, targets: list, joint: Joint, clearance: float, z_
     """Run the three Booleans of one joint on (mesh, region) targets and return the tab volume."""
     (donor, donor_region), (receiver, receiver_region) = targets
     write_prism(tools.profile, joint, z_bounds, 0)
-    tab = _boolean(tools, receiver, 'INTERSECT', receiver_region)
+    tab = _boolean(tools, receiver, "INTERSECT", receiver_region)
     meshes.append(tab)
     tab_volume = _extend_tab_root(tab, joint)
     tools.cutter.data = tab
-    meshes.append(_boolean(tools, donor, 'UNION', donor_region))
+    meshes.append(_boolean(tools, donor, "UNION", donor_region))
     tools.cutter.data = tools.profile
     write_prism(tools.profile, joint, z_bounds, clearance)
-    meshes.append(_boolean(tools, receiver, 'DIFFERENCE', receiver_region))
+    meshes.append(_boolean(tools, receiver, "DIFFERENCE", receiver_region))
     return tab_volume
 
 
@@ -193,8 +195,12 @@ def _verify_joint(donor: Segment, before: list, results: list, tab_volume: float
 def joint_region(joint: Joint, clearance: float) -> Region:
     slope = (joint.head - joint.neck) / joint.reach
     half_width = joint.neck + slope * (joint.reach + clearance) + clearance * hypot(1, slope) + REGION_MARGIN
-    normals = sorted((joint.plane - joint.direction * (SEAM_OVERLAP + REGION_MARGIN),
-                      joint.plane + joint.direction * (joint.reach + clearance + REGION_MARGIN)))
+    normals = sorted(
+        (
+            joint.plane - joint.direction * (SEAM_OVERLAP + REGION_MARGIN),
+            joint.plane + joint.direction * (joint.reach + clearance + REGION_MARGIN),
+        )
+    )
     tangents = (joint.center - half_width, joint.center + half_width)
     return (tuple(normals), tangents) if joint.axis == 0 else (tangents, tuple(normals))
 
@@ -228,8 +234,10 @@ def _cut_in_windows(tools: Tools, parts: tuple, joint: Joint, clearance: float, 
         tab_volume = _boolean_cut(tools, targets, joint, clearance, _z_bounds(parts[1]), meshes)
         before = [(window.volume, _component_count(window.mesh)) for window in windows]
         _verify_joint(parts[0], before, meshes[1:], tab_volume, limits)
-        revised = [close_window(window, mesh, part.surface)
-                   for window, mesh, part in zip(windows, meshes[1:], parts, strict=True)]
+        revised = [
+            close_window(window, mesh, part.surface)
+            for window, mesh, part in zip(windows, meshes[1:], parts, strict=True)
+        ]
     finally:
         _release(tools, meshes, windows)
     _commit(parts, revised)

@@ -1,4 +1,5 @@
 """Run every tests/test_*.py in its own background Blender process."""
+
 import argparse
 import os
 import shutil

@@ -8,8 +8,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # Blender does not put
 from helpers import GridfinityCase
 
 GENERATORS = (
-    "create_baseplate", "create_bin", "create_solid_bin", "create_baseplate_with_bin",
-    "create_stacking_lip_array", "create_drawer_fitted_grid", "create_lid",
+    "create_baseplate",
+    "create_bin",
+    "create_solid_bin",
+    "create_baseplate_with_bin",
+    "create_stacking_lip_array",
+    "create_drawer_fitted_grid",
+    "create_lid",
 )
 
 

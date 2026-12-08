@@ -21,7 +21,7 @@ def mesh_bounds(mesh):
     vertices = mesh.vertices
     if not vertices:
         raise ValueError("The model contains no mesh geometry.")
-    coordinates = array('f', [0.0]) * (3 * len(vertices))
+    coordinates = array("f", [0.0]) * (3 * len(vertices))
     vertices.foreach_get("co", coordinates)
     bounds = []
     for axis in range(3):
@@ -41,9 +41,12 @@ def plan_axis(lower, upper, grid_origin, limit, tab_reach=0.0):
                 # The neighboring part may have space for a tab in the other direction.
                 return plan_axis(start, upper, grid_origin, limit)
             raise ValueError("The print bed is too small to split this model along the 42 mm grid.")
-        if (tab_reach and upper - cut < GRIDFINITY_PITCH / 3
-                and cut - GRIDFINITY_PITCH > lower + BOUNDS_TOLERANCE
-                and upper - (cut - GRIDFINITY_PITCH) <= limit + BOUNDS_TOLERANCE):
+        if (
+            tab_reach
+            and upper - cut < GRIDFINITY_PITCH / 3
+            and cut - GRIDFINITY_PITCH > lower + BOUNDS_TOLERANCE
+            and upper - (cut - GRIDFINITY_PITCH) <= limit + BOUNDS_TOLERANCE
+        ):
             # Balance the last two pieces when the greedy cut would leave
             # a thin drawer-edge strip with little room for a cross seam.
             cut -= GRIDFINITY_PITCH
@@ -62,17 +65,20 @@ def print_bed_limits(context):
 
 
 def validate_printable(mesh: bpy.types.Mesh, limits: tuple = ()) -> float:
-    if limits and any(upper - lower > limit + BOUNDS_TOLERANCE
-                      for (lower, upper), limit in zip(mesh_bounds(mesh), limits)):
+    if limits and any(
+        upper - lower > limit + BOUNDS_TOLERANCE for (lower, upper), limit in zip(mesh_bounds(mesh), limits)
+    ):
         raise ValueError("A segment exceeds the print bed dimensions.")
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
         volume = bm.calc_volume(signed=True)
-        if (not bm.faces
-                or any(not edge.is_manifold or not edge.is_contiguous for edge in bm.edges)
-                or any(not vertex.is_manifold for vertex in bm.verts)
-                or volume <= 0):
+        if (
+            not bm.faces
+            or any(not edge.is_manifold or not edge.is_contiguous for edge in bm.edges)
+            or any(not vertex.is_manifold for vertex in bm.verts)
+            or volume <= 0
+        ):
             raise ValueError("The mesh is not a closed printable solid.")
         return volume
     finally:
@@ -81,7 +87,7 @@ def validate_printable(mesh: bpy.types.Mesh, limits: tuple = ()) -> float:
 
 def boolean_solvers():
     available = bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items
-    return ('MANIFOLD', 'EXACT') if 'MANIFOLD' in available else ('EXACT',)
+    return ("MANIFOLD", "EXACT") if "MANIFOLD" in available else ("EXACT",)
 
 
 def solve_with_fallback(build):
@@ -95,7 +101,7 @@ def solve_with_fallback(build):
     return build(solvers[-1])
 
 
-def boolean_mesh(context, obj, cutter, operation, *, solver='EXACT'):
+def boolean_mesh(context, obj, cutter, operation, *, solver="EXACT"):
     modifier = obj.modifiers.new(name="Print Bed Boolean", type="BOOLEAN")
     try:
         modifier.operation = operation
@@ -112,7 +118,7 @@ def boolean_mesh(context, obj, cutter, operation, *, solver='EXACT'):
     try:
         bm.from_mesh(mesh)
         bmesh.ops.dissolve_degenerate(bm, edges=list(bm.edges), dist=0.0000001)
-        if operation in {'UNION', 'DIFFERENCE'}:
+        if operation in {"UNION", "DIFFERENCE"}:
             # Keep tessellation stable between successive joints on the
             # same segment, including the faces around magnet pockets.
             bmesh.ops.triangulate(bm, faces=[face for face in bm.faces if len(face.verts) > 3])
@@ -125,7 +131,7 @@ def boolean_mesh(context, obj, cutter, operation, *, solver='EXACT'):
     return mesh
 
 
-def clip_to_box(context, obj, cutter, bounds, *, solver='EXACT'):
+def clip_to_box(context, obj, cutter, bounds, *, solver="EXACT"):
     # Write explicit corner coordinates so neighboring cut faces use identical
     # floating-point coordinates on their common plane.
     bm = bmesh.new()
@@ -137,7 +143,7 @@ def clip_to_box(context, obj, cutter, bounds, *, solver='EXACT'):
         bm.to_mesh(cutter.data)
     finally:
         bm.free()
-    return boolean_mesh(context, obj, cutter, 'INTERSECT', solver=solver)
+    return boolean_mesh(context, obj, cutter, "INTERSECT", solver=solver)
 
 
 def tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach=0.0):
@@ -145,8 +151,10 @@ def tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach=0.0):
     if limits:
         origin = -GRIDFINITY_PITCH / 2
         axes = [
-            [range(round((start - origin) / GRIDFINITY_PITCH), round((end - origin) / GRIDFINITY_PITCH))
-             for start, end in plan_axis(lower, upper, origin, limit, tab_reach)]
+            [
+                range(round((start - origin) / GRIDFINITY_PITCH), round((end - origin) / GRIDFINITY_PITCH))
+                for start, end in plan_axis(lower, upper, origin, limit, tab_reach)
+            ]
             for (lower, upper), limit in zip(bounds, limits)
         ]
     else:
@@ -181,10 +189,7 @@ def tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach=0.0):
 
 def split_for_print_bed(context, obj, bounds, limits, tab_reach=0.0):
     """Return row/column meshes for an oversized plate, or no meshes if it fits."""
-    axis_spans = tuple(
-        plan_axis(lower, upper, 0.0, limit, tab_reach)
-        for (lower, upper), limit in zip(bounds, limits)
-    )
+    axis_spans = tuple(plan_axis(lower, upper, 0.0, limit, tab_reach) for (lower, upper), limit in zip(bounds, limits))
     if all(len(spans) == 1 for spans in axis_spans):
         validate_printable(obj.data, limits)
         return []
@@ -211,14 +216,15 @@ def plan_box_axis(lower, upper, grid_origin, limit, tab_reach):
     return list(zip(edges, edges[1:]))
 
 
-def plan_box(bounds: list, grid_origin: tuple, limits: tuple, tab_reach: float, joint_space: tuple,
-             spans: tuple | None = None) -> tuple:
+def plan_box(
+    bounds: list, grid_origin: tuple, limits: tuple, tab_reach: float, joint_space: tuple, spans: tuple | None = None
+) -> tuple:
     """Reject partitions without space for a joint before creating any meshes; planned spans may be given."""
     normal_depth, tangent_length = joint_space
     for axis, (lower, upper) in enumerate(bounds[:2]):
-        if (upper - lower > limits[axis] + BOUNDS_TOLERANCE
-                and (limits[axis] + BOUNDS_TOLERANCE < normal_depth
-                     or limits[1 - axis] + BOUNDS_TOLERANCE < tangent_length)):
+        if upper - lower > limits[axis] + BOUNDS_TOLERANCE and (
+            limits[axis] + BOUNDS_TOLERANCE < normal_depth or limits[1 - axis] + BOUNDS_TOLERANCE < tangent_length
+        ):
             raise ValueError("The print bed is too small to fit a box segment with its joints.")
     if spans is None:
         spans = tuple(
@@ -229,18 +235,25 @@ def plan_box(bounds: list, grid_origin: tuple, limits: tuple, tab_reach: float, 
     for axis, sizes in enumerate(widths):
         if len(sizes) == 1:
             continue
-        if (min(widths[1 - axis]) + BOUNDS_TOLERANCE < tangent_length
-                or any(max(a, b) + BOUNDS_TOLERANCE < normal_depth for a, b in zip(sizes, sizes[1:]))):
+        if min(widths[1 - axis]) + BOUNDS_TOLERANCE < tangent_length or any(
+            max(a, b) + BOUNDS_TOLERANCE < normal_depth for a, b in zip(sizes, sizes[1:])
+        ):
             raise ValueError("The print bed is too small to fit a box segment with its joints.")
     return spans
 
 
-def plan_complete_box(bounds: list, grid_size: tuple, limits: tuple, tab_reach: float,
-                      joint_space: tuple) -> tuple | None:
+def plan_complete_box(
+    bounds: list, grid_size: tuple, limits: tuple, tab_reach: float, joint_space: tuple
+) -> tuple | None:
     """Cut a complete box at its baseplate's seams so every box part sits on exactly one baseplate part."""
     plate_axes = [
-        plan_axis(-GRIDFINITY_PITCH / 2, cells * GRIDFINITY_PITCH - GRIDFINITY_PITCH / 2,
-                  -GRIDFINITY_PITCH / 2, limit, tab_reach)
+        plan_axis(
+            -GRIDFINITY_PITCH / 2,
+            cells * GRIDFINITY_PITCH - GRIDFINITY_PITCH / 2,
+            -GRIDFINITY_PITCH / 2,
+            limit,
+            tab_reach,
+        )
         for cells, limit in zip(grid_size, limits)
     ]
     if all(len(axis) == 1 for axis in plate_axes):
@@ -276,8 +289,7 @@ def _split_mesh(context, obj, bounds, limits, axis_spans, source_volume, solver)
         index_range = indices[axis]
         middle = index_range.start + len(index_range) // 2
         plane = axis_spans[axis][middle][0]
-        for half, keep_lower in ((range(index_range.start, middle), True),
-                                 (range(middle, index_range.stop), False)):
+        for half, keep_lower in ((range(index_range.start, middle), True), (range(middle, index_range.stop), False)):
             clip_bounds = outer_box[:]
             lower, upper = clip_bounds[axis]
             clip_bounds[axis] = (lower, plane) if keep_lower else (plane, upper)

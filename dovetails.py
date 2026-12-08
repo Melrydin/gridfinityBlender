@@ -36,8 +36,7 @@ def _stations(lower, upper, preferred=None):
     steps = max(1, ceil((upper - lower) / (2 * STATION_SPACING)))
     midpoint = (lower + upper) / 2
     step = (upper - lower) / (2 * steps)
-    stations = [midpoint] + [midpoint + direction * step * i
-                             for i in range(1, steps + 1) for direction in (-1, 1)]
+    stations = [midpoint] + [midpoint + direction * step * i for i in range(1, steps + 1) for direction in (-1, 1)]
     if preferred is None:
         return stations
     preferred = min(max(lower, preferred), upper)
@@ -58,8 +57,7 @@ def _vertical_interval(segment, axis, normal, along):
 
 
 def _shared_thickness(samples, axis):
-    intervals = [_vertical_interval(segment, axis, normal, along)
-                 for segment, normal, along in samples]
+    intervals = [_vertical_interval(segment, axis, normal, along) for segment, normal, along in samples]
     if any(interval is None for interval in intervals):
         return 0
     return min(top for _, top in intervals) - max(bottom for bottom, _ in intervals)
@@ -84,38 +82,43 @@ def _joint_centers(donor, receiver, axis, direction, plane, span, profile, clear
     # Keep the socket and its supporting web inside the common edge.
     neck_with_web, head_with_web = _socket_widths(profile, clearance)
     margin = head_with_web + PROBE_OFFSET
-    normal_span = tuple(sorted((plane - direction * (SEAM_OVERLAP + SLOT_WEB),
-                                plane + direction * (reach + clearance + SLOT_WEB))))
+    normal_span = tuple(
+        sorted((plane - direction * (SEAM_OVERLAP + SLOT_WEB), plane + direction * (reach + clearance + SLOT_WEB)))
+    )
     # Start at a cell center because the intersection of four rounded
     # cells often has no supporting rail at the two-unit midpoint.
     preferred = span[0] + min(GRIDFINITY_PITCH, span[1] - span[0]) / 2
     for center in _stations(span[0] + margin, span[1] - margin, preferred):
         tangent_span = (center - head_with_web, center + head_with_web)
         area = (normal_span, tangent_span) if axis == 0 else (tangent_span, normal_span)
-        if any(all(a < d and c < b for (a, b), (c, d) in zip(area, previous, strict=True))
-               for previous in donor.joint_areas + receiver.joint_areas):
+        if any(
+            all(a < d and c < b for (a, b), (c, d) in zip(area, previous, strict=True))
+            for previous in donor.joint_areas + receiver.joint_areas
+        ):
             continue
         samples = []
         for side in (-1, 0, 1):
             root = center + side * neck_with_web
             back = center + side * head_with_web
-            samples.extend((
-                (donor, plane - direction * PROBE_OFFSET, root),
-                (receiver, plane + direction * PROBE_OFFSET, root),
-                (receiver, plane + direction * (reach + clearance + SLOT_WEB), back),
-            ))
+            samples.extend(
+                (
+                    (donor, plane - direction * PROBE_OFFSET, root),
+                    (receiver, plane + direction * PROBE_OFFSET, root),
+                    (receiver, plane + direction * (reach + clearance + SLOT_WEB), back),
+                )
+            )
         if _shared_thickness(samples, axis) >= MIN_RAIL_THICKNESS:
             yield center, area
 
 
-def _join_neighbors(tools: Tools, lower: Segment, upper: Segment, axis: int, limits: tuple, clearance: float,
-                    spacing: float) -> None:
+def _join_neighbors(
+    tools: Tools, lower: Segment, upper: Segment, axis: int, limits: tuple, clearance: float, spacing: float
+) -> None:
     plane = lower.bounds[axis][1]
     if abs(upper.bounds[axis][0] - plane) > BOUNDS_TOLERANCE:
         return
     along = 1 - axis
-    span = (max(lower.bounds[along][0], upper.bounds[along][0]),
-            min(lower.bounds[along][1], upper.bounds[along][1]))
+    span = (max(lower.bounds[along][0], upper.bounds[along][0]), min(lower.bounds[along][1], upper.bounds[along][1]))
     length = span[1] - span[0]
     count = ceil((length - BOUNDS_TOLERANCE) / spacing)
     if count <= 0:
@@ -141,11 +144,13 @@ def _check_seam_has_no_contact(lower: Segment, upper: Segment, axis: int, plane:
         contact = ((lower, plane - SEAM_OVERLAP, center), (upper, plane + SEAM_OVERLAP, center))
         if _shared_thickness(contact, axis) > BOUNDS_TOLERANCE:
             raise ValueError(
-                "A split seam has no room for a dovetail. Increase the print bed size or reduce the clearance.")
+                "A split seam has no room for a dovetail. Increase the print bed size or reduce the clearance."
+            )
 
 
-def _join_section(tools: Tools, lower: Segment, upper: Segment, axis: int, plane: float, span: tuple,
-                  limits: tuple, clearance: float) -> None:
+def _join_section(
+    tools: Tools, lower: Segment, upper: Segment, axis: int, plane: float, span: tuple, limits: tuple, clearance: float
+) -> None:
     cut_error = None
     for profile in PROFILES:
         reach, neck, head = profile
@@ -171,8 +176,9 @@ def _join_section(tools: Tools, lower: Segment, upper: Segment, axis: int, plane
     # Neighboring boxes can meet across a hole in a trimmed, unfilled plate.
 
 
-def add_joints(context: bpy.types.Context, segments: list, limits: tuple, clearance: float,
-               spacing: float = JOINT_SPACING) -> list:
+def add_joints(
+    context: bpy.types.Context, segments: list, limits: tuple, clearance: float, spacing: float = JOINT_SPACING
+) -> list:
     """Return joined meshes, keeping the input meshes intact if any operation fails."""
     return solve_with_fallback(lambda solver: _add_joints(context, segments, limits, clearance, spacing, solver))
 
@@ -191,7 +197,13 @@ def _make_parts(segments: list) -> dict:
             parts[column, row] = Segment(mesh, bounds, bounds[:2], polygon_tree(mesh), surface, mesh, 0.0, 0)
         else:
             parts[column, row] = Segment(
-                mesh, bounds, bounds[:2], polygon_tree(mesh), None, mesh, validate_printable(mesh),
+                mesh,
+                bounds,
+                bounds[:2],
+                polygon_tree(mesh),
+                None,
+                mesh,
+                validate_printable(mesh),
                 _component_count(mesh),
             )
     return parts
@@ -227,8 +239,9 @@ def _make_tools(context: bpy.types.Context, solver: str, objects: list) -> Tools
     return Tools(context, solver, *objects, profile, scratch)
 
 
-def _add_joints(context: bpy.types.Context, segments: list, limits: tuple, clearance: float, spacing: float,
-                solver: str) -> list:
+def _add_joints(
+    context: bpy.types.Context, segments: list, limits: tuple, clearance: float, spacing: float, solver: str
+) -> list:
     created, objects, parts = [], [], {}
     tools = None
     try:

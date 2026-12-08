@@ -67,7 +67,9 @@ def first_hit_z_mm(obj, x_mm, y_mm, from_below):
 
 OPTION_COMBINATIONS = [
     {"stackable_baseplate": stackable, "use_infill": infill, "use_magnets": magnets}
-    for stackable in (False, True) for infill in (False, True) for magnets in (False, True)
+    for stackable in (False, True)
+    for infill in (False, True)
+    for magnets in (False, True)
 ]
 
 
@@ -195,6 +197,7 @@ class BaseplateTest(GridfinityCase):
             lowest = min(point.z for point in points)
             bottom = [point.x for point in points if point.z - lowest < SIZE_TOLERANCE_MM / 1000]
             return (max(bottom) - min(bottom)) * 1000
+
         plain = bottom_width_mm(self.make_baseplate(1, 1))
         stackable = bottom_width_mm(self.make_baseplate(1, 1, stackable_baseplate=True))
         self.assertAlmostEqual(plain - stackable, CLEARANCE_MM, delta=SIZE_TOLERANCE_MM)
@@ -238,8 +241,13 @@ class BaseplateTest(GridfinityCase):
         # Every part comes out of the tiling, so the option geometry has to survive splitting and dovetails.
         self.props.x, self.props.y = 4, 3
         for key, value in dict(
-            stackable_baseplate=True, use_infill=True, use_magnets=True, split_to_fit_print_bed=True,
-            print_bed_x=100.0, print_bed_y=100.0, baseplate_dovetails=True,
+            stackable_baseplate=True,
+            use_infill=True,
+            use_magnets=True,
+            split_to_fit_print_bed=True,
+            print_bed_x=100.0,
+            print_bed_y=100.0,
+            baseplate_dovetails=True,
         ).items():
             setattr(self.props, key, value)
         parts = [obj for obj in self.create("create_baseplate") if "_Part_" in obj.name]
@@ -324,8 +332,13 @@ class BinTest(GridfinityCase):
 class LeakTest(GridfinityCase):
     # CLAUDE.md: meshes, objects and curves made during generation must not leak.
     OPERATORS = (
-        "create_lid", "create_baseplate", "create_bin", "create_solid_bin", "create_baseplate_with_bin",
-        "create_stacking_lip_array", "create_drawer_fitted_grid",
+        "create_lid",
+        "create_baseplate",
+        "create_bin",
+        "create_solid_bin",
+        "create_baseplate_with_bin",
+        "create_stacking_lip_array",
+        "create_drawer_fitted_grid",
     )
 
     def stray_datablocks(self, collection, owned):

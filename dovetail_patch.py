@@ -41,6 +41,7 @@ class Window:
 @dataclass
 class Surface:
     """Triangle soup of a segment with the XY extent of every triangle, so a window query is a mask."""
+
     vertices: np.ndarray
     triangles: np.ndarray
     low: np.ndarray
@@ -105,14 +106,16 @@ def build_mesh(surface: Surface) -> bpy.types.Mesh:
     mesh = bpy.data.meshes.new("Dovetail Segment")
     fill_mesh(mesh, surface.vertices[used], inverse.reshape(-1, 3))
     # Since Blender 4.1 a missing sharp_face attribute means smooth shading.
-    flat = mesh.attributes.new("sharp_face", 'BOOLEAN', 'FACE')
+    flat = mesh.attributes.new("sharp_face", "BOOLEAN", "FACE")
     flat.data.foreach_set("value", np.ones(len(mesh.polygons), np.bool_))
     return mesh
 
 
 def _inside(coordinates: Sequence[float], region: Region) -> bool:
-    return all(lower - CAP_TOLERANCE <= coordinates[axis] <= upper + CAP_TOLERANCE
-               for axis, (lower, upper) in enumerate(region))
+    return all(
+        lower - CAP_TOLERANCE <= coordinates[axis] <= upper + CAP_TOLERANCE
+        for axis, (lower, upper) in enumerate(region)
+    )
 
 
 def _bisect_walls(bm: bmesh.types.BMesh, region: Region) -> None:
@@ -122,8 +125,9 @@ def _bisect_walls(bm: bmesh.types.BMesh, region: Region) -> None:
         for coordinate in bounds:
             origin = [0.0, 0.0, 0.0]
             origin[axis] = coordinate
-            bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=SNAP_DISTANCE,
-                                   plane_co=origin, plane_no=normal)
+            bmesh.ops.bisect_plane(
+                bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=SNAP_DISTANCE, plane_co=origin, plane_no=normal
+            )
 
 
 def _is_outer_cut(edge: bmesh.types.BMEdge, region: Region) -> bool:
@@ -157,8 +161,10 @@ def _join_corner_lines(piece: bmesh.types.BMesh, region: Region) -> None:
     """Pair surface crossings along each vertical box edge into the edges where two caps meet."""
     for x in region[0]:
         for y in region[1]:
-            crossings = sorted((v for v in piece.verts if v.is_boundary and _on_wall(v, 0, x) and _on_wall(v, 1, y)),
-                               key=lambda vertex: vertex.co.z)
+            crossings = sorted(
+                (v for v in piece.verts if v.is_boundary and _on_wall(v, 0, x) and _on_wall(v, 1, y)),
+                key=lambda vertex: vertex.co.z,
+            )
             if len(crossings) % 2:
                 raise ValueError("A dovetail window has an unpaired surface crossing.")
             for lower, upper in zip(crossings[::2], crossings[1::2], strict=True):
@@ -170,8 +176,14 @@ def _cap_walls(piece: bmesh.types.BMesh, region: Region) -> None:
     loops = []
     for axis, bounds in enumerate(region):
         for coordinate in bounds:
-            loops.append([edge for edge in piece.edges if (edge.is_boundary or edge.is_wire)
-                          and all(_on_wall(vertex, axis, coordinate) for vertex in edge.verts)])
+            loops.append(
+                [
+                    edge
+                    for edge in piece.edges
+                    if (edge.is_boundary or edge.is_wire)
+                    and all(_on_wall(vertex, axis, coordinate) for vertex in edge.verts)
+                ]
+            )
     for edges in filter(None, loops):
         try:
             bmesh.ops.triangle_fill(piece, edges=edges, use_beauty=True)
@@ -194,7 +206,9 @@ def _clear_walls(region: Region, coordinates: np.ndarray) -> Region:
 
 
 def _local_bmesh(
-    surface: Surface, region: Region, scratch: bpy.types.Mesh,
+    surface: Surface,
+    region: Region,
+    scratch: bpy.types.Mesh,
 ) -> tuple[bmesh.types.BMesh, dict, np.ndarray, Region]:
     slack = 4 * WALL_CLEARANCE
     lower = np.array([bounds[0] for bounds in region]) - slack
@@ -216,14 +230,16 @@ def _split_faces(bm: bmesh.types.BMesh, indices: list) -> bmesh.types.BMesh:
     chosen = set(indices)
     piece = bm.copy()
     piece.faces.ensure_lookup_table()
-    bmesh.ops.delete(piece, geom=[face for position, face in enumerate(piece.faces) if position not in chosen],
-                     context='FACES')
-    bmesh.ops.delete(bm, geom=[bm.faces[index] for index in indices], context='FACES')
+    bmesh.ops.delete(
+        piece, geom=[face for position, face in enumerate(piece.faces) if position not in chosen], context="FACES"
+    )
+    bmesh.ops.delete(bm, geom=[bm.faces[index] for index in indices], context="FACES")
     return piece
 
 
 def as_value_error(function: Callable) -> Callable:
     """Turn bmesh RuntimeErrors into the ValueError that the joint search handles; other errors are bugs."""
+
     @wraps(function)
     def wrapper(*arguments, **keywords):
         try:
@@ -231,6 +247,7 @@ def as_value_error(function: Callable) -> Callable:
         except RuntimeError as error:
             logger.debug("Dovetail step %s failed", function.__name__, exc_info=True)
             raise ValueError("A dovetail window could not be rebuilt.") from error
+
     return wrapper
 
 
@@ -244,8 +261,11 @@ def open_window(surface: Surface, region: Region, scratch: bpy.types.Mesh) -> Wi
         _bisect_walls(bm, region)
         _weld_cuts(bm, region)
         _dissolve_outer_cuts(bm, region)
-        inside = [position for position, face in enumerate(bm.faces)
-                  if all(_inside(vertex.co, region) for vertex in face.verts)]
+        inside = [
+            position
+            for position, face in enumerate(bm.faces)
+            if all(_inside(vertex.co, region) for vertex in face.verts)
+        ]
         piece = _split_faces(bm, inside)
         _cap_walls(piece, region)
         piece.to_mesh(mesh)
@@ -279,8 +299,11 @@ def tidy_mesh(mesh: bpy.types.Mesh, region: Region) -> None:
 
 
 def _is_cap(face: bmesh.types.BMFace, region: Region) -> bool:
-    return any(all(_on_wall(vertex, axis, coordinate) for vertex in face.verts)
-               for axis, bounds in enumerate(region) for coordinate in bounds)
+    return any(
+        all(_on_wall(vertex, axis, coordinate) for vertex in face.verts)
+        for axis, bounds in enumerate(region)
+        for coordinate in bounds
+    )
 
 
 def _sew(window: Window, result_mesh: bpy.types.Mesh) -> None:
@@ -288,7 +311,7 @@ def _sew(window: Window, result_mesh: bpy.types.Mesh) -> None:
     existing = set(bm.faces)
     bm.from_mesh(result_mesh)
     caps = [face for face in bm.faces if face not in existing and _is_cap(face, region)]
-    bmesh.ops.delete(bm, geom=caps, context='FACES')
+    bmesh.ops.delete(bm, geom=caps, context="FACES")
     seam = [vertex for vertex in bm.verts if vertex.is_boundary and _inside(vertex.co, region)]
     bmesh.ops.remove_doubles(bm, verts=seam, dist=WELD_DISTANCE)
     if any(edge.is_boundary and all(_inside(vertex.co, region) for vertex in edge.verts) for edge in bm.edges):
@@ -332,5 +355,9 @@ def close_window(window: Window, result_mesh: bpy.types.Mesh, surface: Surface) 
     vertices = np.concatenate((surface.vertices, np.array(created, np.float32).reshape(-1, 3)))
     low, high = _extents(vertices, window_triangles)
     kept = window.untouched
-    return Surface(vertices, np.concatenate((surface.triangles[kept], window_triangles)),
-                   np.concatenate((surface.low[kept], low)), np.concatenate((surface.high[kept], high)))
+    return Surface(
+        vertices,
+        np.concatenate((surface.triangles[kept], window_triangles)),
+        np.concatenate((surface.low[kept], low)),
+        np.concatenate((surface.high[kept], high)),
+    )

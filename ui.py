@@ -7,9 +7,9 @@ def setup_ui_layout(layout):
 
 
 class GRIDFINITY_PT_base:
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = 'Gridfinity'
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Gridfinity"
 
     @classmethod
     def poll(cls, context):
@@ -29,7 +29,7 @@ class VIEW3D_PT_gridfinity_panel(GRIDFINITY_PT_base, bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         setup_ui_layout(layout)
-        layout.label(text="Create Gridfinity parts and exports", icon='PACKAGE')
+        layout.label(text="Create Gridfinity parts and exports", icon="PACKAGE")
 
 
 class VIEW3D_PT_gridfinity_grid_settings(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -96,7 +96,7 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
 
         if props.bin_add_label_tab:
             label_box = layout.box()
-            label_box.label(text="Label Tab", icon='FONT_DATA')
+            label_box.label(text="Label Tab", icon="FONT_DATA")
             divided = (props.divisions_x, props.divisions_y) != (1, 1)
             label_box.prop(props, "label_text", text="Default Text" if divided else "Tab Text")
             if divided:
@@ -109,16 +109,8 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
         layout.separator(factor=0.5)
 
         column = layout.column(align=True)
-        column.operator(
-            "gridfinity.create_baseplate_with_bin",
-            text="Baseplate + Hollow Bin",
-            icon='PACKAGE'
-        )
-        column.operator(
-            "gridfinity.create_baseplate_with_solid_bin",
-            text="Baseplate + Solid Bin",
-            icon='CUBE'
-        )
+        column.operator("gridfinity.create_baseplate_with_bin", text="Baseplate + Hollow Bin", icon="PACKAGE")
+        column.operator("gridfinity.create_baseplate_with_solid_bin", text="Baseplate + Solid Bin", icon="CUBE")
 
 
 class VIEW3D_PT_gridfinity_drawer(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -126,7 +118,7 @@ class VIEW3D_PT_gridfinity_drawer(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_idname = "VIEW3D_PT_gridfinity_drawer"
     bl_parent_id = "VIEW3D_PT_gridfinity"
     bl_order = 2
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
         layout = self.layout
@@ -139,11 +131,7 @@ class VIEW3D_PT_gridfinity_drawer(GRIDFINITY_PT_base, bpy.types.Panel):
 
         layout.separator(factor=0.5)
 
-        layout.operator(
-            "gridfinity.create_drawer_fitted_grid",
-            text="Generate Fitted Grid",
-            icon='VIEW_ORTHO'
-        )
+        layout.operator("gridfinity.create_drawer_fitted_grid", text="Generate Fitted Grid", icon="VIEW_ORTHO")
 
 
 class VIEW3D_PT_gridfinity_lid(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -151,7 +139,7 @@ class VIEW3D_PT_gridfinity_lid(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_idname = "VIEW3D_PT_gridfinity_lid"
     bl_parent_id = "VIEW3D_PT_gridfinity"
     bl_order = 3
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
         layout = self.layout
@@ -165,11 +153,7 @@ class VIEW3D_PT_gridfinity_lid(GRIDFINITY_PT_base, bpy.types.Panel):
 
         layout.separator(factor=0.5)
 
-        layout.operator(
-            "gridfinity.create_lid",
-            text="Create Fitted Lid",
-            icon='MESH_PLANE'
-        )
+        layout.operator("gridfinity.create_lid", text="Create Fitted Lid", icon="MESH_PLANE")
 
 
 class VIEW3D_PT_gridfinity_components(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -177,33 +161,17 @@ class VIEW3D_PT_gridfinity_components(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_idname = "VIEW3D_PT_gridfinity_components"
     bl_parent_id = "VIEW3D_PT_gridfinity"
     bl_order = 4
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
         layout = self.layout
         setup_ui_layout(layout)
 
         column = layout.column(align=True)
-        column.operator(
-            "gridfinity.create_baseplate",
-            text="Baseplate Only",
-            icon='MESH_GRID'
-        )
-        column.operator(
-            "gridfinity.create_stacking_lip_array",
-            text="Stacking Lip Array",
-            icon='MOD_ARRAY'
-        )
-        column.operator(
-            "gridfinity.create_bin",
-            text="Hollow Bin Only",
-            icon='PACKAGE'
-        )
-        column.operator(
-            "gridfinity.create_solid_bin",
-            text="Solid Bin Only",
-            icon='CUBE'
-        )
+        column.operator("gridfinity.create_baseplate", text="Baseplate Only", icon="MESH_GRID")
+        column.operator("gridfinity.create_stacking_lip_array", text="Stacking Lip Array", icon="MOD_ARRAY")
+        column.operator("gridfinity.create_bin", text="Hollow Bin Only", icon="PACKAGE")
+        column.operator("gridfinity.create_solid_bin", text="Solid Bin Only", icon="CUBE")
 
 
 class VIEW3D_PT_gridfinity_export(GRIDFINITY_PT_base, bpy.types.Panel):
@@ -211,7 +179,7 @@ class VIEW3D_PT_gridfinity_export(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_idname = "VIEW3D_PT_gridfinity_export"
     bl_parent_id = "VIEW3D_PT_gridfinity"
     bl_order = 5
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
         layout = self.layout
@@ -222,8 +190,4 @@ class VIEW3D_PT_gridfinity_export(GRIDFINITY_PT_base, bpy.types.Panel):
 
         layout.separator(factor=0.5)
 
-        layout.operator(
-            "gridfinity.batch_export",
-            text="Batch Export STL",
-            icon='EXPORT'
-        )
+        layout.operator("gridfinity.batch_export", text="Batch Export STL", icon="EXPORT")

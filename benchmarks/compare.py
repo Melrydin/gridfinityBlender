@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare two benchmark JSON files written by benchmarks/run.py --json."""
+
 import argparse
 import json
 import sys
@@ -44,9 +45,11 @@ def describe_environment(report: dict) -> str:
     environment = report.get("environment", {})
     commit = str(environment.get("git_commit", "?"))[:10]
     dirty = "+dirty" if environment.get("git_dirty") else ""
-    return (f"{commit}{dirty} blender {environment.get('blender')} ({environment.get('build')}) "
-            f"threads {environment.get('threads')} suite {report.get('suite')} "
-            f"warmup {report.get('warmup')} repeat {report.get('repeat')}")
+    return (
+        f"{commit}{dirty} blender {environment.get('blender')} ({environment.get('build')}) "
+        f"threads {environment.get('threads')} suite {report.get('suite')} "
+        f"warmup {report.get('warmup')} repeat {report.get('repeat')}"
+    )
 
 
 def find_mismatches(base: dict, new: dict) -> list[str]:
@@ -69,8 +72,11 @@ def sample_counts(case: dict) -> dict:
 
 def find_count_changes(base_case: dict, new_case: dict) -> list[str]:
     base_counts, new_counts = sample_counts(base_case), sample_counts(new_case)
-    return [f"{key} {base_counts.get(key)}->{new_counts.get(key)}"
-            for key in COUNT_KEYS if base_counts.get(key) != new_counts.get(key)]
+    return [
+        f"{key} {base_counts.get(key)}->{new_counts.get(key)}"
+        for key in COUNT_KEYS
+        if base_counts.get(key) != new_counts.get(key)
+    ]
 
 
 def phase_medians(case: dict) -> dict[str, float]:
@@ -91,8 +97,16 @@ def classify(base_ms: float, new_ms: float, options: argparse.Namespace) -> str:
 
 
 def compare_case(name: str, base_case: dict, new_case: dict, options: argparse.Namespace) -> dict:
-    row = {"name": name, "base": base_case.get("median_ms"), "new": new_case.get("median_ms"),
-           "delta": None, "verdict": "same", "notes": [], "base_case": base_case, "new_case": new_case}
+    row = {
+        "name": name,
+        "base": base_case.get("median_ms"),
+        "new": new_case.get("median_ms"),
+        "delta": None,
+        "verdict": "same",
+        "notes": [],
+        "base_case": base_case,
+        "new_case": new_case,
+    }
     if base_case["status"] != new_case["status"]:
         row["verdict"] = "STATUS"
         row["notes"].append(f"status {base_case['status']}->{new_case['status']}")
@@ -118,8 +132,10 @@ def print_table(rows: list[dict]) -> None:
     print(f"{'case':<{width}}  {'base ms':>10}  {'new ms':>10}  {'delta':>8}  verdict")
     for row in rows:
         notes = "  " + "; ".join(row["notes"]) if row["notes"] else ""
-        print(f"{row['name']:<{width}}  {format_ms(row['base']):>10}  {format_ms(row['new']):>10}  "
-              f"{format_delta(row['delta']):>8}  {row['verdict']}{notes}")
+        print(
+            f"{row['name']:<{width}}  {format_ms(row['base']):>10}  {format_ms(row['new']):>10}  "
+            f"{format_delta(row['delta']):>8}  {row['verdict']}{notes}"
+        )
 
 
 def print_phases(row: dict, options: argparse.Namespace) -> None:
@@ -140,8 +156,10 @@ def sort_key(row: dict) -> tuple:
 
 
 def print_unmatched(base_cases: dict, new_cases: dict) -> None:
-    for label, names in (("only in base", sorted(base_cases.keys() - new_cases.keys())),
-                         ("only in new", sorted(new_cases.keys() - base_cases.keys()))):
+    for label, names in (
+        ("only in base", sorted(base_cases.keys() - new_cases.keys())),
+        ("only in new", sorted(new_cases.keys() - base_cases.keys())),
+    ):
         if names:
             shown = ", ".join(names[:LIST_LIMIT]) + (", ..." if len(names) > LIST_LIMIT else "")
             print(f"\n{label} ({len(names)}): {shown}")
@@ -166,8 +184,9 @@ def main() -> int:
         print(f"WARNING: {warning}; compare like with like")
     base_cases = {case["name"]: case for case in base["cases"]}
     new_cases = {case["name"]: case for case in new["cases"]}
-    rows = [compare_case(name, base_cases[name], new_cases[name], options)
-            for name in base_cases.keys() & new_cases.keys()]
+    rows = [
+        compare_case(name, base_cases[name], new_cases[name], options) for name in base_cases.keys() & new_cases.keys()
+    ]
     rows.sort(key=sort_key)
     if rows:
         print()
@@ -181,15 +200,19 @@ def main() -> int:
 
 
 def summarize(rows: list[dict], only_base: set, only_new: set, new_errors: int, options: argparse.Namespace) -> int:
-    counts = {verdict: sum(row["verdict"] == verdict for row in rows) for verdict in
-              ("REGRESSION", "improved", "same", "noise", "STATUS", "FAILING")}
+    counts = {
+        verdict: sum(row["verdict"] == verdict for row in rows)
+        for verdict in ("REGRESSION", "improved", "same", "noise", "STATUS", "FAILING")
+    }
     count_changes = sum(any(note.startswith("counts") for note in row["notes"]) for row in rows)
     failures = sum(is_new_failure(row) for row in rows) + new_errors
-    print(f"\n{len(rows)} compared: {counts['REGRESSION']} regressed, {counts['improved']} improved, "
-          f"{counts['same']} unchanged, {counts['noise']} below {options.min_ms} ms, "
-          f"{counts['STATUS']} status changes ({failures} new failures), {counts['FAILING']} failing in both, "
-          f"{count_changes} count changes, {len(only_base)} only in base, {len(only_new)} only in new "
-          f"(threshold {options.threshold:g}%)")
+    print(
+        f"\n{len(rows)} compared: {counts['REGRESSION']} regressed, {counts['improved']} improved, "
+        f"{counts['same']} unchanged, {counts['noise']} below {options.min_ms} ms, "
+        f"{counts['STATUS']} status changes ({failures} new failures), {counts['FAILING']} failing in both, "
+        f"{count_changes} count changes, {len(only_base)} only in base, {len(only_new)} only in new "
+        f"(threshold {options.threshold:g}%)"
+    )
     if not rows:
         print("ERROR: no cases in common, nothing was compared", file=sys.stderr)
         return 1

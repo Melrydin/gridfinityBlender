@@ -50,7 +50,7 @@ def create_foot_cell(clearance: float = 0.0) -> bmesh.types.BMesh:
     # Give adjacent cells a shared side wall instead of a zero-thickness edge.
     bmesh.ops.scale(bm, vec=(GRIDFINITY_PITCH, GRIDFINITY_PITCH, BASEPLATE_JOIN_HEIGHT), verts=bm.verts)
     bmesh.ops.bevel(
-        bm, geom=vertical_edges, offset=BEVEL_OFFSET, segments=BEVEL_SEGMENTS, profile=BEVEL_PROFILE, affect='EDGES'
+        bm, geom=vertical_edges, offset=BEVEL_OFFSET, segments=BEVEL_SEGMENTS, profile=BEVEL_PROFILE, affect="EDGES"
     )
     bm.faces.ensure_lookup_table()
     bottom_face = min(bm.faces, key=lambda f: f.calc_center_median().z)
@@ -70,7 +70,8 @@ def copy_cell(bm: bmesh.types.BMesh, cell: bmesh.types.BMesh, drop: float) -> No
 
 def find_flat_face(bm: bmesh.types.BMesh, height: float, direction: int) -> bmesh.types.BMFace:
     return next(
-        face for face in bm.faces
+        face
+        for face in bm.faces
         if face.normal.z * direction > 0.99 and abs(face.calc_center_median().z - height) < WALL_TOLERANCE
     )
 
@@ -94,7 +95,7 @@ def attach_underside(bm: bmesh.types.BMesh) -> None:
     for vert in ledge_top.verts:
         vert.co = min(foot_bottom.verts, key=lambda other: (other.co - vert.co).length).co.copy()
     seam = list(foot_bottom.verts) + list(ledge_top.verts)
-    bmesh.ops.delete(bm, geom=[foot_bottom, ledge_top], context='FACES_ONLY')
+    bmesh.ops.delete(bm, geom=[foot_bottom, ledge_top], context="FACES_ONLY")
     bmesh.ops.remove_doubles(bm, verts=seam, dist=WELD_DISTANCE)
 
 
@@ -185,8 +186,11 @@ def build_tile(unit: bpy.types.Mesh, columns: range, rows: range, filled: bool) 
             placed = [push_to_walls(vertex, inset, neighbors) for vertex, inset in zip(vertices, insets, strict=True)]
             tile = [bm.verts.new((px + x * GRIDFINITY_PITCH, py + y * GRIDFINITY_PITCH, pz)) for px, py, pz in placed]
             for indices, side in zip(faces, sides, strict=True):
-                dropped = is_wall_face([placed[i] for i in indices], neighbors) if filled else (
-                    side is not None and neighbors[side])
+                dropped = (
+                    is_wall_face([placed[i] for i in indices], neighbors)
+                    if filled
+                    else (side is not None and neighbors[side])
+                )
                 if not dropped:
                     bm.faces.new([tile[i] for i in indices])
     return bm
@@ -198,7 +202,7 @@ def tile_baseplate_mesh(unit: bpy.types.Mesh, columns: range, rows: range) -> bm
     bm = build_tile(unit, columns, rows, filled)
     if filled:
         # Collapsed corner rings leave points that no face uses any more.
-        bmesh.ops.delete(bm, geom=[vert for vert in bm.verts if not vert.link_faces], context='VERTS')
+        bmesh.ops.delete(bm, geom=[vert for vert in bm.verts if not vert.link_faces], context="VERTS")
     # The inset rings are not mirror symmetric to the micrometre, so filled walls need the unit's own weld distance.
     seam_distance = WELD_DISTANCE if filled else WALL_TOLERANCE
     bmesh.ops.remove_doubles(bm, verts=[vert for vert in bm.verts if vert.is_boundary], dist=seam_distance)
@@ -210,10 +214,15 @@ def create_magnet_cutter() -> bmesh.types.BMesh:
     bm = bmesh.new()
     for sign_x, sign_y in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
         cone = bmesh.ops.create_cone(
-            bm, cap_ends=True, cap_tris=False, segments=64, radius1=MAGNET_RADIUS, radius2=MAGNET_RADIUS,
+            bm,
+            cap_ends=True,
+            cap_tris=False,
+            segments=64,
+            radius1=MAGNET_RADIUS,
+            radius2=MAGNET_RADIUS,
             depth=MAGNET_DEPTH,
         )
-        bmesh.ops.translate(bm, vec=(sign_x * MAGNET_OFFSET_X, sign_y * MAGNET_OFFSET_Y, 0.0007), verts=cone['verts'])
+        bmesh.ops.translate(bm, vec=(sign_x * MAGNET_OFFSET_X, sign_y * MAGNET_OFFSET_Y, 0.0007), verts=cone["verts"])
     return bm
 
 
@@ -239,8 +248,8 @@ def cut_magnet_pockets(context: bpy.types.Context, obj: bpy.types.Object, stacka
         floor = min(vertex.co.z for vertex in obj.data.vertices)
         bmesh.ops.translate(cutter, vec=(0.0, 0.0, floor), verts=cutter.verts)
     cutter_obj = new_mesh_object(context, "Magnet_Cutter", cutter)
-    modifier = obj.modifiers.new(name="Gridfinity_Holes", type='BOOLEAN')
-    modifier.operation, modifier.object, modifier.solver = 'DIFFERENCE', cutter_obj, 'EXACT'
+    modifier = obj.modifiers.new(name="Gridfinity_Holes", type="BOOLEAN")
+    modifier.operation, modifier.object, modifier.solver = "DIFFERENCE", cutter_obj, "EXACT"
     try:
         context.view_layer.update()
         evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())

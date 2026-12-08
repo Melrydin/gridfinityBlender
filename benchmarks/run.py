@@ -26,22 +26,31 @@ def count_at_least(minimum):
         if number < minimum:
             raise argparse.ArgumentTypeError(f"expected an integer of at least {minimum}")
         return number
+
     return parse
 
 
 def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", choices=("smoke", "full"), default="smoke")
-    parser.add_argument("--match", action="append", default=[], metavar="GLOB",
-                        help="include matching case names; repeat for multiple patterns")
+    parser.add_argument(
+        "--match",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="include matching case names; repeat for multiple patterns",
+    )
     parser.add_argument("--repeat", type=count_at_least(1), default=3, help="timed trials per case")
     parser.add_argument("--warmup", type=count_at_least(0), default=1, help="discarded trials per case")
     parser.add_argument("--list", action="store_true", help="list case names without running Blender operators")
     parser.add_argument("--json", type=Path, help="write raw samples and summaries to this file")
     parser.add_argument("--strict", action="store_true", help="return a nonzero status if any case fails")
     options = parser.parse_args(argv)
-    selected = [case for case in cases(options.suite)
-                if not options.match or any(fnmatchcase(case.name, pattern) for pattern in options.match)]
+    selected = [
+        case
+        for case in cases(options.suite)
+        if not options.match or any(fnmatchcase(case.name, pattern) for pattern in options.match)
+    ]
     if not selected:
         parser.error("no benchmark cases match")
     return options, selected
@@ -49,7 +58,9 @@ def arguments(argv):
 
 def load_addon():
     spec = importlib.util.spec_from_file_location(
-        "_gridfinity_benchmark", ROOT / "__init__.py", submodule_search_locations=[str(ROOT)],
+        "_gridfinity_benchmark",
+        ROOT / "__init__.py",
+        submodule_search_locations=[str(ROOT)],
     )
     addon = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = addon
@@ -120,6 +131,7 @@ class PhaseTimer:
             finally:
                 self.elapsed[key] += perf_counter_ns() - start
                 self.calls[key] += 1
+
         return timed
 
     def snapshot(self):
@@ -151,26 +163,42 @@ def run_trial(bpy, case, timer):
         try:
             invoke(bpy, case.operator)
         except (RuntimeError, ValueError) as error:
-            return {"error": str(error).strip(), "stage": "operator",
-                    "ms": (perf_counter_ns() - start) / 1e6, "phases": timer.snapshot()}
+            return {
+                "error": str(error).strip(),
+                "stage": "operator",
+                "ms": (perf_counter_ns() - start) / 1e6,
+                "phases": timer.snapshot(),
+            }
         elapsed = (perf_counter_ns() - start) / 1e6
         meshes = [obj.data for obj in scene.objects if obj.type == "MESH"]
         stls = list(Path(path).glob("*.stl")) if path else []
         if not meshes or (case.setup and not stls):
-            return {"error": "Operator finished without producing the expected output.", "stage": "output",
-                    "ms": elapsed, "phases": timer.snapshot()}
+            return {
+                "error": "Operator finished without producing the expected output.",
+                "stage": "output",
+                "ms": elapsed,
+                "phases": timer.snapshot(),
+            }
         return {
-            "ms": elapsed, "phases": timer.snapshot(),
-            "mesh_objects": len(meshes), "vertices": sum(len(mesh.vertices) for mesh in meshes),
-            "faces": sum(len(mesh.polygons) for mesh in meshes), "stl_files": len(stls),
+            "ms": elapsed,
+            "phases": timer.snapshot(),
+            "mesh_objects": len(meshes),
+            "vertices": sum(len(mesh.vertices) for mesh in meshes),
+            "faces": sum(len(mesh.polygons) for mesh in meshes),
+            "stl_files": len(stls),
             "stl_bytes": sum(file.stat().st_size for file in stls),
         }
 
 
 def benchmark(bpy, case, timer, options):
     result = {
-        "name": case.name, "operator": case.operator, "settings": case.settings,
-        "setup": case.setup, "hide_one": case.hide_one, "status": "ok", "samples": [],
+        "name": case.name,
+        "operator": case.operator,
+        "settings": case.settings,
+        "setup": case.setup,
+        "hide_one": case.hide_one,
+        "status": "ok",
+        "samples": [],
     }
     for trial in range(options.warmup + options.repeat):
         warmup = trial < options.warmup
@@ -203,18 +231,25 @@ def main(argv):
         return 0
 
     import bpy
+
     if not bpy.app.background:
         raise SystemExit("Run the benchmarks in background Blender with -b.")
     addon = load_addon()
     try:
         timer = PhaseTimer(addon)
         report = {
-            "schema": 1, "suite": options.suite, "match": options.match,
-            "repeat": options.repeat, "warmup": options.warmup,
+            "schema": 1,
+            "suite": options.suite,
+            "match": options.match,
+            "repeat": options.repeat,
+            "warmup": options.warmup,
             "environment": {
-                "blender": bpy.app.version_string, "build": bpy.app.build_hash.decode(),
-                "threads": bpy.context.scene.render.threads, "platform": platform.platform(),
-                "git_commit": git_value("rev-parse", "HEAD"), "git_dirty": git_value("status", "--porcelain") not in ("", None),
+                "blender": bpy.app.version_string,
+                "build": bpy.app.build_hash.decode(),
+                "threads": bpy.context.scene.render.threads,
+                "platform": platform.platform(),
+                "git_commit": git_value("rev-parse", "HEAD"),
+                "git_dirty": git_value("status", "--porcelain") not in ("", None),
             },
             "cases": [benchmark(bpy, case, timer, options) for case in selected],
         }
@@ -231,7 +266,7 @@ def main(argv):
 
 if __name__ == "__main__":
     if "--" in sys.argv:
-        argv = sys.argv[sys.argv.index("--") + 1:]
+        argv = sys.argv[sys.argv.index("--") + 1 :]
     else:
         argv = [] if "--python" in sys.argv else sys.argv[1:]
     sys.exit(main(argv))

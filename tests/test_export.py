@@ -23,11 +23,11 @@ MAX_TAB_REACH_MM = 2.2  # Largest dovetail tab; box and baseplate tabs may diffe
 def read_stl(path):
     """Parse a binary STL: returns triangles as tuples of three vertex tuples, after checking the byte layout."""
     data = path.read_bytes()
-    count = struct.unpack("<I", data[STL_HEADER_BYTES:STL_HEADER_BYTES + 4])[0]
+    count = struct.unpack("<I", data[STL_HEADER_BYTES : STL_HEADER_BYTES + 4])[0]
     assert len(data) == STL_HEADER_BYTES + 4 + count * STL_TRIANGLE_BYTES, f"{path.name}: size does not match header"
     triangles = []
-    for record in struct.iter_unpack("<12fH", data[STL_HEADER_BYTES + 4:]):
-        triangles.append(tuple(tuple(round(c, 4) for c in record[i:i + 3]) for i in (3, 6, 9)))
+    for record in struct.iter_unpack("<12fH", data[STL_HEADER_BYTES + 4 :]):
+        triangles.append(tuple(tuple(round(c, 4) for c in record[i : i + 3]) for i in (3, 6, 9)))
     return triangles
 
 
@@ -187,9 +187,7 @@ class BatchExportTest(GridfinityCase):
 
     def test_duplicated_pair_exports_two_pair_files(self):
         self.assert_duplicate_export(True, True, 2)
-        self.assertEqual(
-            {len(read_stl(path)) for path in self.stl_files()}, {len(read_stl(self.stl_files()[0]))}
-        )
+        self.assertEqual({len(read_stl(path)) for path in self.stl_files()}, {len(read_stl(self.stl_files()[0]))})
 
     def test_pairing_survives_save_and_reload(self):
         self.props.x, self.props.y = 2, 1

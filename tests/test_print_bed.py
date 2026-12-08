@@ -32,8 +32,7 @@ def generated_objects(prefix):
 def bounds_mm(obj):
     points = [obj.matrix_world @ vertex.co for vertex in obj.data.vertices]
     return [
-        (min(point[axis] for point in points) * 1000, max(point[axis] for point in points) * 1000)
-        for axis in (0, 1)
+        (min(point[axis] for point in points) * 1000, max(point[axis] for point in points) * 1000) for axis in (0, 1)
     ]
 
 
@@ -48,7 +47,7 @@ def world_bvh(obj):
 
 
 def overlap_mm3(first, second):
-    mesh = addon.operators.print_bed.boolean_mesh(bpy.context, first, second, 'INTERSECT')
+    mesh = addon.operators.print_bed.boolean_mesh(bpy.context, first, second, "INTERSECT")
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
@@ -65,7 +64,7 @@ def stl_size_mm(path):
         raise AssertionError(f"STL contains no triangles: {path}")
     edges = Counter()
     for triangle in triangles:
-        points = [triangle[i:i + 3] for i in (3, 6, 9)]
+        points = [triangle[i : i + 3] for i in (3, 6, 9)]
         if len(set(points)) != 3:
             raise AssertionError(f"STL contains a degenerate triangle: {path}")
         for side in range(3):
@@ -150,7 +149,7 @@ class PrintBedTest(unittest.TestCase):
                 self.assertEqual(getattr(bpy.ops.gridfinity, operator)(), {"FINISHED"})
                 self.assertEqual(len(bpy.context.scene.objects), len(prefixes))
                 for prefix in prefixes:
-                    obj, = generated_objects(prefix)
+                    (obj,) = generated_objects(prefix)
                     self.assertNotIn("_Part_", obj.name)
                     self.assert_printable(obj, 126, 84)
                     self.assertGreater(bounds_mm(obj)[0][1] - bounds_mm(obj)[0][0], 120)
@@ -187,8 +186,7 @@ class PrintBedTest(unittest.TestCase):
                     self.props.export_path = folder
                     self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
                     self.assertEqual(
-                        sorted(tuple(round(v, 3) for v in stl_size_mm(path))
-                               for path in Path(folder).glob("*.stl")),
+                        sorted(tuple(round(v, 3) for v in stl_size_mm(path)) for path in Path(folder).glob("*.stl")),
                         sorted(product(x_sizes, y_sizes)),
                     )
 
@@ -201,8 +199,10 @@ class PrintBedTest(unittest.TestCase):
                 self.props.baseplate_dovetails = True
                 self.props.dovetail_clearance = clearance
                 self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
-                parts = {tuple(map(int, obj.name.rsplit("_", 2)[-2:])): obj
-                         for obj in generated_objects("Gridfinity_Baseplate")}
+                parts = {
+                    tuple(map(int, obj.name.rsplit("_", 2)[-2:])): obj
+                    for obj in generated_objects("Gridfinity_Baseplate")
+                }
                 self.assertEqual(set(parts), set(product((1, 2), repeat=2)))
                 trees = {key: world_bvh(obj) for key, obj in parts.items()}
                 for obj in parts.values():
@@ -241,8 +241,9 @@ class PrintBedTest(unittest.TestCase):
                             direction = [0, 0, 0]
                             direction[axis] = -side
                             hits = [tree.ray_cast(point, direction)[0] for tree in trees.values()]
-                            self.assertTrue(any(hit is not None and abs(hit[axis] * 1000 - edge) < 0.001
-                                                for hit in hits))
+                            self.assertTrue(
+                                any(hit is not None and abs(hit[axis] * 1000 - edge) < 0.001 for hit in hits)
+                            )
                 with tempfile.TemporaryDirectory() as folder:
                     self.props.export_path = folder
                     self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
@@ -337,8 +338,9 @@ class PrintBedTest(unittest.TestCase):
                     self.assertEqual(addon.dovetail_cut._component_count(part.data), 1)
                 for axis, expected in enumerate(drawer):
                     intervals = [bounds_mm(part)[axis] for part in parts]
-                    self.assertAlmostEqual(max(upper for _, upper in intervals) - min(lower for lower, _ in intervals),
-                                           expected, places=3)
+                    self.assertAlmostEqual(
+                        max(upper for _, upper in intervals) - min(lower for lower, _ in intervals), expected, places=3
+                    )
                 for part in parts:
                     bpy.data.objects.remove(part, do_unlink=True)
 
@@ -346,9 +348,10 @@ class PrintBedTest(unittest.TestCase):
         self.props.baseplate_dovetails = True
         self.set_bed(126, 84)
         self.assertEqual(bpy.ops.gridfinity.create_baseplate(), {"FINISHED"})
-        plate, = generated_objects("Gridfinity_Baseplate")
-        self.assertEqual(tuple(tuple(round(v, 3) for v in interval) for interval in bounds_mm(plate)),
-                         ((-63, 63), (-42, 42)))
+        (plate,) = generated_objects("Gridfinity_Baseplate")
+        self.assertEqual(
+            tuple(tuple(round(v, 3) for v in interval) for interval in bounds_mm(plate)), ((-63, 63), (-42, 42))
+        )
         mesh_count = len(bpy.data.meshes)
         self.set_bed(42, 42)
         with self.assertRaisesRegex(RuntimeError, r"(?i)dovetail"):
@@ -377,8 +380,9 @@ class PrintBedTest(unittest.TestCase):
                     if mode == "create_drawer_fitted_grid":
                         for axis, expected in enumerate((120.5, 65.5)):
                             intervals = [bounds_mm(part)[axis] for part in parts]
-                            self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals),
-                                                   expected, places=3)
+                            self.assertAlmostEqual(
+                                max(b for _, b in intervals) - min(a for a, _ in intervals), expected, places=3
+                            )
                     with tempfile.TemporaryDirectory() as folder:
                         self.props.export_path = folder
                         self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
@@ -428,27 +432,27 @@ class PrintBedTest(unittest.TestCase):
         left, right = sorted(generated_objects("Gridfinity_Box"), key=lambda obj: obj.location.x)
         self.assertGreater(bounds_mm(left)[0][1], 1)
         trees = [world_bvh(part) for part in (left, right)]
-        for x, tree in ((-.02, trees[0]), (.02, trees[1])):
-            floor = tree.ray_cast((x, 0, .1), (0, 0, -1))[0]
-            wall = tree.ray_cast((x, 0, .02), (0, 1, 0))[0]
+        for x, tree in ((-0.02, trees[0]), (0.02, trees[1])):
+            floor = tree.ray_cast((x, 0, 0.1), (0, 0, -1))[0]
+            wall = tree.ray_cast((x, 0, 0.02), (0, 1, 0))[0]
             self.assertAlmostEqual(floor.z * 1000, 5.95, places=3)
             self.assertAlmostEqual(wall.y * 1000, 40.55, places=3)
         tips = [left.matrix_world @ v.co for v in left.data.vertices]
         tip = max(tips, key=lambda v: v.x)
-        nearby = [v.y for v in tips if v.x > .001 and abs(v.y - tip.y) < .010]
+        nearby = [v.y for v in tips if v.x > 0.001 and abs(v.y - tip.y) < 0.010]
         center = (min(nearby) + max(nearby)) / 2
-        point = (.001, center, .0053)
+        point = (0.001, center, 0.0053)
         tab = trees[0].ray_cast(point, (0, 1, 0))[0]
         slot = trees[1].ray_cast(point, (0, 1, 0))[0]
         self.assertIsNotNone(tab)
         self.assertIsNotNone(slot)
-        self.assertAlmostEqual((slot.y - tab.y) * 1000, .22, delta=.01)
+        self.assertAlmostEqual((slot.y - tab.y) * 1000, 0.22, delta=0.01)
         z = right.location.z
-        for lift in (.05, .025, .01, .003, .001, 0):
+        for lift in (0.05, 0.025, 0.01, 0.003, 0.001, 0):
             right.location.z = z + lift
-            self.assertLess(overlap_mm3(left, right), .001)
-        right.location.x += .0013
-        self.assertGreater(overlap_mm3(left, right), .1)
+            self.assertLess(overlap_mm3(left, right), 0.001)
+        right.location.x += 0.0013
+        self.assertGreater(overlap_mm3(left, right), 0.1)
 
     def test_box_keeps_the_compartments_and_scoop_across_both_cut_axes(self):
         self.props.x = self.props.y = 3
@@ -457,7 +461,7 @@ class PrintBedTest(unittest.TestCase):
         self.props.label_text = "A"
         self.set_bed(130, 130)
         self.assertEqual(bpy.ops.gridfinity.create_bin(), {"FINISHED"})
-        original, = generated_objects("Gridfinity_Box")
+        (original,) = generated_objects("Gridfinity_Box")
         baseline = world_bvh(original)
         bpy.data.objects.remove(original, do_unlink=True)
 
@@ -468,8 +472,8 @@ class PrintBedTest(unittest.TestCase):
         for part in parts:
             self.assert_printable(part, 90, 90)
         trees = [world_bvh(part) for part in parts]
-        for x, y in product((-.05, -.031, 0, .01, .04, .06), repeat=2):
-            origin, direction = (x, y, .08), (0, 0, -1)
+        for x, y in product((-0.05, -0.031, 0, 0.01, 0.04, 0.06), repeat=2):
+            origin, direction = (x, y, 0.08), (0, 0, -1)
             expected = baseline.ray_cast(origin, direction)[0]
             hits = [tree.ray_cast(origin, direction)[0] for tree in trees]
             self.assertIsNotNone(expected)
@@ -547,12 +551,15 @@ class PrintBedTest(unittest.TestCase):
             with patch.object(addon.operators.print_bed, "boolean_solvers", return_value=(solver,)):
                 self.assertEqual(bpy.ops.gridfinity.create_stacking_lip_array(), {"FINISHED"})
             parts = generated_objects("Gridfinity_Lip_Array")
-            results.append({
-                tuple(part.name.rsplit("_", 2)[-2:]): (
-                    bounds_mm(part), self.assert_printable(part, 90, 60),
-                )
-                for part in parts
-            })
+            results.append(
+                {
+                    tuple(part.name.rsplit("_", 2)[-2:]): (
+                        bounds_mm(part),
+                        self.assert_printable(part, 90, 60),
+                    )
+                    for part in parts
+                }
+            )
             for part in parts:
                 addon.operators.remove_mesh_object(part)
         exact, fast = results
@@ -609,24 +616,24 @@ class PrintBedTest(unittest.TestCase):
 
     def test_boolean_evaluates_changes_to_the_reused_cutter(self):
         context = bpy.context
-        bpy.ops.mesh.primitive_cube_add(size=.084)
+        bpy.ops.mesh.primitive_cube_add(size=0.084)
         obj = context.object
-        bpy.ops.mesh.primitive_cube_add(size=.042)
+        bpy.ops.mesh.primitive_cube_add(size=0.042)
         cutter = context.object
         eval_context = SimpleNamespace(evaluated_depsgraph_get=context.evaluated_depsgraph_get)
         print_bed = addon.operators.print_bed
-        for offset, width in ((0, .042), (.0315, .0315)):
+        for offset, width in ((0, 0.042), (0.0315, 0.0315)):
             with self.subTest(offset=offset):
                 cutter.location.x = offset
                 mesh = print_bed.boolean_mesh(eval_context, obj, cutter, "INTERSECT")
                 try:
-                    self.assertAlmostEqual(print_bed.validate_printable(mesh), width * .042 ** 2, delta=1e-10)
+                    self.assertAlmostEqual(print_bed.validate_printable(mesh), width * 0.042**2, delta=1e-10)
                 finally:
                     bpy.data.meshes.remove(mesh)
 
     def test_split_retries_collection_link_failures_without_leaking_datablocks(self):
         print_bed = addon.operators.print_bed
-        bpy.ops.mesh.primitive_cube_add(size=.084)
+        bpy.ops.mesh.primitive_cube_add(size=0.084)
         obj = bpy.context.object
         bounds = print_bed.mesh_bounds(obj.data)
         spans = tuple(((lower, 0), (0, upper)) for lower, upper in bounds[:2])
@@ -649,7 +656,7 @@ class PrintBedTest(unittest.TestCase):
                     view_layer=bpy.context.view_layer,
                 )
                 with patch.object(print_bed, "boolean_solvers", return_value=("EXACT", "EXACT")):
-                    parts = print_bed.split_mesh(context, obj, bounds, (.045, .045), spans)
+                    parts = print_bed.split_mesh(context, obj, bounds, (0.045, 0.045), spans)
                 self.assertEqual(len(attempts), 1)
                 self.assertEqual(len(parts), 4)
                 self.assertEqual(set(bpy.data.objects), original_objects)
@@ -669,12 +676,10 @@ class PrintBedTest(unittest.TestCase):
         self.assertEqual(bpy.ops.gridfinity.create_drawer_fitted_grid(), {"FINISHED"})
         parts = generated_objects("Gridfinity_Drawer_Grid")
         self.assertEqual(len(parts), 8)
-        self.assertAlmostEqual(sum(self.assert_printable(part, 42, 42) for part in parts),
-                               whole_volume, places=2)
+        self.assertAlmostEqual(sum(self.assert_printable(part, 42, 42) for part in parts), whole_volume, places=2)
         for axis in (0, 1):
             intervals = [bounds_mm(part)[axis] for part in parts]
-            self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals),
-                                   85, places=3)
+            self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals), 85, places=3)
 
     def test_stl_export_merges_fitting_baseplate_and_bin(self):
         self.set_bed(126, 84)
@@ -725,7 +730,7 @@ class PrintBedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--python" in sys.argv:
-        args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+        args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
         if not unittest.main(argv=[__file__, *args], exit=False).result.wasSuccessful():
             raise RuntimeError("Gridfinity print bed tests failed")
     else:

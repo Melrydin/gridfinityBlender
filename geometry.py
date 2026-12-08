@@ -9,7 +9,12 @@ from typing import List, Tuple, Dict, Optional, Union
 
 from .baseplate import create_baseplate_unit_mesh, tile_baseplate_mesh  # noqa: F401  (print_bed imports it from here)
 from .constants import (
-    BEVEL_OFFSET, BEVEL_PROFILE, BEVEL_SEGMENTS, GRIDFINITY_BASE_HEIGHT, GRIDFINITY_CLEARANCE, GRIDFINITY_PITCH,
+    BEVEL_OFFSET,
+    BEVEL_PROFILE,
+    BEVEL_SEGMENTS,
+    GRIDFINITY_BASE_HEIGHT,
+    GRIDFINITY_CLEARANCE,
+    GRIDFINITY_PITCH,
 )
 
 # Bin-Constants
@@ -57,8 +62,8 @@ class BinCavity:
 
     @property
     def bounds(self):
-        return tuple((min(point[i] for point in self.opening), max(point[i] for point in self.opening))
-                     for i in (0, 1))
+        return tuple((min(point[i] for point in self.opening), max(point[i] for point in self.opening)) for i in (0, 1))
+
 
 # Cache
 _GEOMETRY_CACHE = {}
@@ -81,8 +86,7 @@ def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
             if adjacent == edge or not adjacent.is_boundary:
                 continue
             midpoint = adjacent.other_vert(start)
-            if not any(other.is_boundary and other.other_vert(midpoint) == end
-                       for other in midpoint.link_edges):
+            if not any(other.is_boundary and other.other_vert(midpoint) == end for other in midpoint.link_edges):
                 continue
             position, factor = mathutils.geometry.intersect_point_line(midpoint.co, start.co, end.co)
             if 0 < factor < 1 and (position - midpoint.co).length <= 0.0001:
@@ -92,9 +96,16 @@ def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
 
 
 def create_bin_mesh(
-    nx: int, ny: int, height_mm: float, thickness_mm: float,
-    add_profile: bool = False, add_label_tab: bool = False, *, use_scoop: bool = False,
-    divisions_x: int = 1, divisions_y: int = 1,
+    nx: int,
+    ny: int,
+    height_mm: float,
+    thickness_mm: float,
+    add_profile: bool = False,
+    add_label_tab: bool = False,
+    *,
+    use_scoop: bool = False,
+    divisions_x: int = 1,
+    divisions_y: int = 1,
     label_surfaces: Optional[List[LabelSurface]] = None,
 ) -> bmesh.types.BMesh:
     """
@@ -112,8 +123,12 @@ def create_bin_mesh(
     bm, _ = _create_base_bin_geometry(nx, ny, height_mm)
     try:
         cavities = _apply_top_inset_and_bevel(
-            bm, thickness, extrude_depth, add_profile,
-            capture_opening=use_scoop or add_label_tab, divisions=divisions,
+            bm,
+            thickness,
+            extrude_depth,
+            add_profile,
+            capture_opening=use_scoop or add_label_tab,
+            divisions=divisions,
         )
         if add_label_tab:
             for position, cavity in sorted(cavities.items()):
@@ -131,7 +146,9 @@ def create_bin_mesh(
         raise
 
 
-def create_solid_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False) -> bmesh.types.BMesh:
+def create_solid_bin_mesh(
+    nx: int, ny: int, height_mm: float, thickness_mm: float, add_profile: bool = False
+) -> bmesh.types.BMesh:
     """
     Create a solid Gridfinity bin bmesh.
     """
@@ -140,7 +157,6 @@ def create_solid_bin_mesh(nx: int, ny: int, height_mm: float, thickness_mm: floa
     rim_depth = 0.002
     if add_profile:
         rim_depth += 0.0044
-
 
     _apply_top_inset_and_bevel(bm, thickness, rim_depth, add_profile)
     return bm
@@ -162,12 +178,7 @@ def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> Tuple[bmesh
     vertical_edges = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 0.001]
 
     bmesh.ops.bevel(
-        bm,
-        geom=vertical_edges,
-        offset=BEVEL_OFFSET,
-        segments=BEVEL_SEGMENTS,
-        profile=BEVEL_PROFILE,
-        affect='EDGES'
+        bm, geom=vertical_edges, offset=BEVEL_OFFSET, segments=BEVEL_SEGMENTS, profile=BEVEL_PROFILE, affect="EDGES"
     )
 
     bm.verts.ensure_lookup_table()
@@ -190,16 +201,23 @@ def _bisect_faces(bm, faces, point, normal, *, snap=False):
     edges = {edge for face in faces for edge in face.edges}
     verts = {vert for edge in edges for vert in edge.verts}
     result = bmesh.ops.bisect_plane(
-        bm, geom=list(faces) + list(edges) + list(verts),
-        plane_co=point, plane_no=normal, dist=SCOOP_CUT_TOLERANCE, use_snap_center=snap,
+        bm,
+        geom=list(faces) + list(edges) + list(verts),
+        plane_co=point,
+        plane_no=normal,
+        dist=SCOOP_CUT_TOLERANCE,
+        use_snap_center=snap,
     )
     return {face for face in faces if face.is_valid} | {
-        elem for elem in result['geom'] if isinstance(elem, bmesh.types.BMFace)
+        elem for elem in result["geom"] if isinstance(elem, bmesh.types.BMFace)
     }
 
 
 def _divide_bin_opening(
-    bm: bmesh.types.BMesh, opening: bmesh.types.BMFace, thickness: float, divisions: Tuple[int, int],
+    bm: bmesh.types.BMesh,
+    opening: bmesh.types.BMFace,
+    thickness: float,
+    divisions: Tuple[int, int],
 ) -> dict[tuple[int, int], bmesh.types.BMFace]:
     """Split the opening into cavity faces and the wall strips between them."""
     partitions = []
@@ -264,9 +282,7 @@ def _add_rounded_compartment(bm, opening, depth):
 
     radius = BIN_INNER_BEVEL
     floor = _inset_compartment(polygon, walls, radius)
-    if len(floor) < 3 or not any(
-        mathutils.geometry.area_tri(floor[0], a, b) > 0 for a, b in zip(floor[1:], floor[2:])
-    ):
+    if len(floor) < 3 or not any(mathutils.geometry.area_tri(floor[0], a, b) > 0 for a, b in zip(floor[1:], floor[2:])):
         raise ValueError("A compartment is too narrow near a rounded corner to fit the 1 mm floor rounding.")
 
     hull = bmesh.new()
@@ -275,21 +291,25 @@ def _add_rounded_compartment(bm, opening, depth):
             angle = math.pi * step / 16
             offset = radius * (1 - math.sin(angle))
             height = floor_z + radius * (1 - math.cos(angle))
-            for point in (floor if step == 0 else _inset_compartment(polygon, walls, offset)):
+            for point in floor if step == 0 else _inset_compartment(polygon, walls, offset):
                 hull.verts.new((point.x, point.y, height))
         for point in polygon:
             hull.verts.new(point)
         bmesh.ops.convex_hull(hull, input=list(hull.verts), use_existing_faces=False)
         bmesh.ops.dissolve_limit(
-            hull, angle_limit=0.00001,
-            verts=[vert for vert in hull.verts if vert.link_edges], edges=list(hull.edges),
+            hull,
+            angle_limit=0.00001,
+            verts=[vert for vert in hull.verts if vert.link_edges],
+            edges=list(hull.edges),
         )
 
         # A hull can omit collinear rim points that the surrounding mesh
         # still needs. Restore those points on its boundary before stitching.
         used_rim = {tuple(vert.co) for vert in hull.verts if vert.link_edges and vert.co.z == rim_z}
         rim_edges = [
-            edge for edge in hull.edges if all(vert.co.z == rim_z for vert in edge.verts)
+            edge
+            for edge in hull.edges
+            if all(vert.co.z == rim_z for vert in edge.verts)
             and any(any(vert.co.z != rim_z for vert in face.verts) for face in edge.link_faces)
         ]
         for position in rim.keys() - used_rim:
@@ -323,8 +343,12 @@ def _add_rounded_compartment(bm, opening, depth):
 
 
 def _apply_top_inset_and_bevel(
-    bm: bmesh.types.BMesh, thickness: float, extrude_depth: float, add_profile: bool,
-    capture_opening: bool = False, divisions: Tuple[int, int] = (1, 1),
+    bm: bmesh.types.BMesh,
+    thickness: float,
+    extrude_depth: float,
+    add_profile: bool,
+    capture_opening: bool = False,
+    divisions: Tuple[int, int] = (1, 1),
 ) -> dict[tuple[int, int], BinCavity]:
     top_face = max(bm.faces, key=lambda f: f.calc_center_median().z)
     divided = divisions != (1, 1)
@@ -338,15 +362,17 @@ def _apply_top_inset_and_bevel(
         bmesh.ops.inset_region(bm, faces=[top_face], thickness=thickness)
 
     if divided:
-        cavities = {position: _add_rounded_compartment(bm, face, extrude_depth)
-                    for position, face in _divide_bin_opening(bm, top_face, thickness, divisions).items()}
+        cavities = {
+            position: _add_rounded_compartment(bm, face, extrude_depth)
+            for position, face in _divide_bin_opening(bm, top_face, thickness, divisions).items()
+        }
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         return cavities
 
     opening = [vertex.co.copy() for vertex in top_face.verts] if capture_opening else None
     geom_to_extrude = [top_face] + list(top_face.edges)
     extrude_result = bmesh.ops.extrude_face_region(bm, geom=geom_to_extrude)
-    extruded_verts = [elem for elem in extrude_result['geom'] if isinstance(elem, bmesh.types.BMVert)]
+    extruded_verts = [elem for elem in extrude_result["geom"] if isinstance(elem, bmesh.types.BMVert)]
 
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -extrude_depth), verts=extruded_verts)
 
@@ -357,12 +383,7 @@ def _apply_top_inset_and_bevel(
 
     if inner_bottom_edges:
         bmesh.ops.bevel(
-            bm,
-            geom=inner_bottom_edges,
-            offset=BIN_INNER_BEVEL,
-            segments=8,
-            profile=BEVEL_PROFILE,
-            affect='EDGES'
+            bm, geom=inner_bottom_edges, offset=BIN_INNER_BEVEL, segments=8, profile=BEVEL_PROFILE, affect="EDGES"
         )
 
     if add_profile:
@@ -377,7 +398,7 @@ def _apply_top_inset_and_bevel(
             target_face = max(largest_candidates, key=lambda f: f.calc_center_median().z)
 
             verts_to_delete = list(target_face.verts)
-            bmesh.ops.delete(bm, geom=verts_to_delete, context='VERTS')
+            bmesh.ops.delete(bm, geom=verts_to_delete, context="VERTS")
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return {(1, 1): BinCavity(opening, set())} if opening is not None else {}
@@ -425,8 +446,7 @@ def _apply_finger_scoop(bm: bmesh.types.BMesh, compartment: BinCavity, rise: flo
         plane = start + run * t
         # The planes advance toward the rear. Faces already clear of the
         # current plane still need shaping but cannot meet a subsequent cut.
-        finished = {face for face in remaining
-                    if all(vert.co.y < plane - tolerance for vert in face.verts)}
+        finished = {face for face in remaining if all(vert.co.y < plane - tolerance for vert in face.verts)}
         cavity_verts.update(vert for face in finished for vert in face.verts)
         remaining = _bisect_faces(bm, remaining - finished, (0, plane, 0), (0, 1, 0))
     cavity_verts.update(vert for face in remaining for vert in face.verts)
@@ -451,14 +471,25 @@ def _apply_finger_scoop(bm: bmesh.types.BMesh, compartment: BinCavity, rise: flo
     # edges without touching the rest of the cavity or the stacking profile.
     bmesh.ops.remove_doubles(bm, verts=rear_verts, dist=tolerance)
     bmesh.ops.dissolve_degenerate(
-        bm, edges=list({edge for vert in cavity_verts if vert.is_valid for edge in vert.link_edges
-                        if all(endpoint in cavity_verts for endpoint in edge.verts)}),
+        bm,
+        edges=list(
+            {
+                edge
+                for vert in cavity_verts
+                if vert.is_valid
+                for edge in vert.link_edges
+                if all(endpoint in cavity_verts for endpoint in edge.verts)
+            }
+        ),
         dist=tolerance,
     )
 
 
 def _apply_bin_top_profile(
-    bm: bmesh.types.BMesh, top_face: bmesh.types.BMFace, *, include_drop: bool = True,
+    bm: bmesh.types.BMesh,
+    top_face: bmesh.types.BMFace,
+    *,
+    include_drop: bool = True,
 ) -> Tuple[bmesh.types.BMFace, float]:
     """
     Creates the stacking lip profile on the top face of the bin.
@@ -473,11 +504,12 @@ def _apply_bin_top_profile(
 
     if include_drop:
         extrude_drop = bmesh.ops.extrude_face_region(bm, geom=[top_face])
-        drop_verts = [elem for elem in extrude_drop['geom'] if isinstance(elem, bmesh.types.BMVert)]
+        drop_verts = [elem for elem in extrude_drop["geom"] if isinstance(elem, bmesh.types.BMVert)]
         bmesh.ops.translate(bm, vec=(0.0, 0.0, -BIN_DROP_HEIGHT), verts=drop_verts)
 
     profile_depth = BIN_PROFILE_DEPTH
     return top_face, profile_depth
+
 
 def _label_boundary_path(edges, start):
     """Walk one of the two open edge chains around the label tab."""
@@ -514,11 +546,12 @@ def _apply_label_tab(bm, compartment, position, cavity_depth):
     slope_origin = mathutils.Vector((0, front, bottom))
     slope_normal = mathutils.Vector((0, 1, -depth / (top - bottom))).normalized()
     below = _bisect_faces(bm, below, slope_origin, slope_normal, snap=True)
-    removed = {face for face in below if any(
-        slope_normal.dot(vert.co - slope_origin) < -tolerance for vert in face.verts
-    )}
-    boundary = {edge for face in removed for edge in face.edges
-                if any(neighbor not in removed for neighbor in edge.link_faces)}
+    removed = {
+        face for face in below if any(slope_normal.dot(vert.co - slope_origin) < -tolerance for vert in face.verts)
+    }
+    boundary = {
+        edge for face in removed for edge in face.edges if any(neighbor not in removed for neighbor in edge.link_faces)
+    }
     top_edges = {edge for edge in boundary if all(abs(vert.co.z - top) <= tolerance for vert in edge.verts)}
     slope_edges = boundary - top_edges
     corners = {vert for edge in top_edges for vert in edge.verts} & {
@@ -530,7 +563,7 @@ def _apply_label_tab(bm, compartment, position, cavity_depth):
     start = min(corners, key=lambda vert: vert.co.x)
     top_path = _label_boundary_path(top_edges, start)
     slope_path = _label_boundary_path(slope_edges, start)
-    bmesh.ops.delete(bm, geom=list(removed), context='FACES')
+    bmesh.ops.delete(bm, geom=list(removed), context="FACES")
     compartment.faces = {face for face in cavity | below if face.is_valid}
     compartment.faces.add(bm.faces.new(top_path))
     compartment.faces.add(bm.faces.new(reversed(slope_path)))
@@ -551,14 +584,16 @@ def _apply_label_tab(bm, compartment, position, cavity_depth):
 
 
 def create_tab_text_object(
-    params: Dict[str, Union[int, float, str, bool]], text: str, label: LabelSurface,
+    params: Dict[str, Union[int, float, str, bool]],
+    text: str,
+    label: LabelSurface,
 ) -> bpy.types.Object:
     """Create an unlinked text curve centered on the level label tab."""
     curve = bpy.data.curves.new(type="FONT", name="LabelCurve")
     curve.body = text
-    curve.align_x = 'CENTER'
-    curve.align_y = 'CENTER'
-    curve.extrude = min(params['thickness_mm'] * 0.5 * 0.001, label.depth / 2)
+    curve.align_x = "CENTER"
+    curve.align_y = "CENTER"
+    curve.extrude = min(params["thickness_mm"] * 0.5 * 0.001, label.depth / 2)
 
     text_obj = bpy.data.objects.new("LabelObj_Temp", curve)
     text_obj.location = ((label.left + label.right) / 2, label.wall + label.depth / 2, label.top)
@@ -568,7 +603,9 @@ def create_tab_text_object(
     return text_obj
 
 
-def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: float, tolerance_mm: float) -> bmesh.types.BMesh:
+def create_lid_mesh(
+    nx: int, ny: int, thickness_mm: float, wall_thickness_mm: float, tolerance_mm: float
+) -> bmesh.types.BMesh:
     """
     Create a Gridfinity lid base and extrude the inner alignment plug.
     """
@@ -588,12 +625,7 @@ def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: fl
     vertical_edges = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 0.0001]
 
     bmesh.ops.bevel(
-        bm,
-        geom=vertical_edges,
-        offset=BEVEL_OFFSET,
-        segments=BEVEL_SEGMENTS,
-        profile=BEVEL_PROFILE,
-        affect='EDGES'
+        bm, geom=vertical_edges, offset=BEVEL_OFFSET, segments=BEVEL_SEGMENTS, profile=BEVEL_PROFILE, affect="EDGES"
     )
 
     bm.faces.ensure_lookup_table()
@@ -603,10 +635,10 @@ def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: fl
     bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=inset_thickness)
 
     extrude_result = bmesh.ops.extrude_face_region(bm, geom=[bottom_face])
-    extruded_verts = [elem for elem in extrude_result['geom'] if isinstance(elem, bmesh.types.BMVert)]
+    extruded_verts = [elem for elem in extrude_result["geom"] if isinstance(elem, bmesh.types.BMVert)]
 
     # extrude_face_region keeps the original face; left inside the solid it shares edges with three faces.
-    bmesh.ops.delete(bm, geom=[bottom_face], context='FACES_ONLY')
+    bmesh.ops.delete(bm, geom=[bottom_face], context="FACES_ONLY")
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -plug_height), verts=extruded_verts)
 
     bm.verts.ensure_lookup_table()
@@ -615,6 +647,7 @@ def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: fl
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
     return bm
+
 
 def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
     """
@@ -627,12 +660,12 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
 
     lip_total_height = LID_LIP_TOTAL_HEIGHT
     extrude_up = bmesh.ops.extrude_face_region(bm, geom=[top_face])
-    top_verts = [elem for elem in extrude_up['geom'] if isinstance(elem, bmesh.types.BMVert)]
-    bmesh.ops.delete(bm, geom=[top_face], context='FACES_ONLY')
+    top_verts = [elem for elem in extrude_up["geom"] if isinstance(elem, bmesh.types.BMVert)]
+    bmesh.ops.delete(bm, geom=[top_face], context="FACES_ONLY")
     bmesh.ops.translate(bm, vec=(0.0, 0.0, lip_total_height), verts=top_verts)
 
     current_top_face = None
-    for elem in extrude_up['geom']:
+    for elem in extrude_up["geom"]:
         if isinstance(elem, bmesh.types.BMFace) and elem.normal.z > 0.9:
             current_top_face = elem
             break
@@ -647,8 +680,8 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
     bmesh.ops.inset_region(bm, faces=[current_top_face], thickness=LID_WALL_DEPTH_3, depth=-LID_WALL_DEPTH_3)
 
     extrude_drop = bmesh.ops.extrude_face_region(bm, geom=[current_top_face])
-    drop_verts = [elem for elem in extrude_drop['geom'] if isinstance(elem, bmesh.types.BMVert)]
-    bmesh.ops.delete(bm, geom=[current_top_face], context='FACES_ONLY')
+    drop_verts = [elem for elem in extrude_drop["geom"] if isinstance(elem, bmesh.types.BMVert)]
+    bmesh.ops.delete(bm, geom=[current_top_face], context="FACES_ONLY")
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -LID_DROP_HEIGHT), verts=drop_verts)
 
     bm.verts.ensure_lookup_table()
@@ -658,7 +691,10 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
 
     return bm
 
-def generate_lip_array(nx: int, ny: int, use_magnets: bool, use_infill: bool, stackable_baseplate: bool) -> Tuple[List[Tuple[float, float, float]], List[List[int]]]:
+
+def generate_lip_array(
+    nx: int, ny: int, use_magnets: bool, use_infill: bool, stackable_baseplate: bool
+) -> Tuple[List[Tuple[float, float, float]], List[List[int]]]:
     """
     Generates the merged lip array purely via data structures and matrix math.
     Uses highly optimized list comprehensions and a separate cache function.
@@ -703,6 +739,7 @@ def generate_lip_array(nx: int, ny: int, use_magnets: bool, use_infill: bool, st
 
     return all_verts, all_faces
 
+
 def load_reference_object(object_name: str) -> bpy.types.Object:
     """
     Appends geometry safely from the internal geometry.blend file using bpy.data.libraries.
@@ -725,7 +762,10 @@ def load_reference_object(object_name: str) -> bpy.types.Object:
 
     return data_to.objects[0]
 
-def get_cached_geometry(use_magnets: bool, use_infill: bool, stackable_baseplate: bool) -> Dict[Tuple[bool, bool, bool], Tuple[List[Tuple[float, float, float]], List[List[int]]]]:
+
+def get_cached_geometry(
+    use_magnets: bool, use_infill: bool, stackable_baseplate: bool
+) -> Dict[Tuple[bool, bool, bool], Tuple[List[Tuple[float, float, float]], List[List[int]]]]:
     """
     Retrieves precalculated geometry from the cache or generates it if missing.
     Handles all Blender API interactions and disk I/O.
@@ -748,16 +788,16 @@ def get_cached_geometry(use_magnets: bool, use_infill: bool, stackable_baseplate
             (False, True, False, False): (obj_l, math.radians(-90)),
             (False, False, True, False): (obj_l, math.radians(0)),
             (False, False, False, True): (obj_l, math.radians(90)),
-            (True, True, False, False):  (obj_t, math.radians(180)),
-            (False, True, True, False):  (obj_t, math.radians(-90)),
-            (False, False, True, True):  (obj_t, math.radians(0)),
-            (True, False, False, True):  (obj_t, math.radians(90)),
-            (True, True, True, True):    (obj_x, math.radians(0))
+            (True, True, False, False): (obj_t, math.radians(180)),
+            (False, True, True, False): (obj_t, math.radians(-90)),
+            (False, False, True, True): (obj_t, math.radians(0)),
+            (True, False, False, True): (obj_t, math.radians(90)),
+            (True, True, True, True): (obj_x, math.radians(0)),
         }
 
         precalc_data = {}
         for state, (obj, rot_z) in state_lookup.items():
-            rot_mat = mathutils.Matrix.Rotation(rot_z, 4, 'Z')
+            rot_mat = mathutils.Matrix.Rotation(rot_z, 4, "Z")
             base_verts = [(rot_mat @ v.co)[:] for v in obj.data.vertices]
             base_faces = [list(p.vertices) for p in obj.data.polygons]
             precalc_data[state] = (base_verts, base_faces)

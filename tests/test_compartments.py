@@ -70,7 +70,12 @@ class CompartmentTest(unittest.TestCase):
                 continue
             with self.subTest(thickness=thickness, divisions=(x_count, y_count)):
                 mesh = addon.geometry.create_bin_mesh(
-                    2, 2, 42, thickness, divisions_x=x_count, divisions_y=y_count,
+                    2,
+                    2,
+                    42,
+                    thickness,
+                    divisions_x=x_count,
+                    divisions_y=y_count,
                 )
                 try:
                     self.assert_closed_bin(mesh)
@@ -86,13 +91,19 @@ class CompartmentTest(unittest.TestCase):
                         cx, cy = left + span_x / 2, front + span_y / 2
                         point = (cx, cy, floor + 0.003)
                         for direction, axis, expected in (
-                            ((-1, 0, 0), 0, left), ((1, 0, 0), 0, left + span_x),
-                            ((0, -1, 0), 1, front), ((0, 1, 0), 1, front + span_y),
+                            ((-1, 0, 0), 0, left),
+                            ((1, 0, 0), 0, left + span_x),
+                            ((0, -1, 0), 1, front),
+                            ((0, 1, 0), 1, front + span_y),
                         ):
                             self.assertAlmostEqual(hit(tree, point, direction)[axis], expected, delta=0.000002)
                         self.assertAlmostEqual(height_at(tree, cx, cy), floor, places=6)
-                        for px, py in ((left + 0.0002, cy), (left + span_x - 0.0002, cy),
-                                       (cx, front + 0.0002), (cx, front + span_y - 0.0002)):
+                        for px, py in (
+                            (left + 0.0002, cy),
+                            (left + span_x - 0.0002, cy),
+                            (cx, front + 0.0002),
+                            (cx, front + span_y - 0.0002),
+                        ):
                             self.assertAlmostEqual(height_at(tree, px, py) - floor, 0.0004, delta=0.000008)
                     if x_count > 1 and y_count > 1:
                         divider_x = -outer + 1.5 * wall + span_x
@@ -105,8 +116,10 @@ class CompartmentTest(unittest.TestCase):
         self.assertEqual((self.props.divisions_x, self.props.divisions_y), (1, 1))
         self.props.x = self.props.y = 2
         self.props.divisions_x, self.props.divisions_y = 2, 3
-        for operator, prefix in ((bpy.ops.gridfinity.create_bin, "Gridfinity_Box"),
-                                 (bpy.ops.gridfinity.create_baseplate_with_bin, "Gridfinity_Complete_Box")):
+        for operator, prefix in (
+            (bpy.ops.gridfinity.create_bin, "Gridfinity_Box"),
+            (bpy.ops.gridfinity.create_baseplate_with_bin, "Gridfinity_Complete_Box"),
+        ):
             self.assertEqual(operator(), {"FINISHED"})
             obj = next(obj for obj in bpy.context.scene.objects if obj.name.startswith(prefix))
             mesh = bmesh.new()
@@ -135,8 +148,7 @@ class CompartmentTest(unittest.TestCase):
             vertices = {face.index: set(face.verts) for face in mesh.faces}
             tree = BVHTree.FromBMesh(mesh)
             intersections = [
-                (a, b) for a, b in tree.overlap(tree)
-                if a < b and not vertices[a].intersection(vertices[b])
+                (a, b) for a, b in tree.overlap(tree) if a < b and not vertices[a].intersection(vertices[b])
             ]
             self.assertFalse(intersections, "A floor fillet crosses another surface in a rounded corner")
         finally:
@@ -145,8 +157,15 @@ class CompartmentTest(unittest.TestCase):
     def test_each_compartment_has_its_own_label_surface_and_half_depth_scoop(self):
         labels = []
         mesh = addon.geometry.create_bin_mesh(
-            2, 2, 42, 1.2, add_label_tab=True, use_scoop=True,
-            divisions_x=2, divisions_y=3, label_surfaces=labels,
+            2,
+            2,
+            42,
+            1.2,
+            add_label_tab=True,
+            use_scoop=True,
+            divisions_x=2,
+            divisions_y=3,
+            label_surfaces=labels,
         )
         try:
             self.assert_closed_bin(mesh)
@@ -163,7 +182,14 @@ class CompartmentTest(unittest.TestCase):
         for stacking in (False, True):
             with self.subTest(stacking=stacking):
                 mesh = addon.geometry.create_bin_mesh(
-                    2, 2, 42, 1.2, stacking, use_scoop=True, divisions_x=2, divisions_y=3,
+                    2,
+                    2,
+                    42,
+                    1.2,
+                    stacking,
+                    use_scoop=True,
+                    divisions_x=2,
+                    divisions_y=3,
                 )
                 try:
                     self.assert_closed_bin(mesh)
@@ -191,8 +217,10 @@ class CompartmentTest(unittest.TestCase):
         self.props.use_scoop = True
         volumes = []
         for enabled, text, style in (
-            (False, "", "EMBOSSED"), (True, "", "EMBOSSED"),
-            (True, "A", "EMBOSSED"), (True, "A", "DEBOSSED"),
+            (False, "", "EMBOSSED"),
+            (True, "", "EMBOSSED"),
+            (True, "A", "EMBOSSED"),
+            (True, "A", "DEBOSSED"),
         ):
             self.props.bin_add_label_tab = enabled
             self.props.label_text = text
@@ -255,8 +283,15 @@ class CompartmentTest(unittest.TestCase):
     def test_corner_compartments_without_a_flat_front_also_get_a_label(self):
         labels = []
         mesh = addon.geometry.create_bin_mesh(
-            1, 1, 25, 0.4, add_label_tab=True, use_scoop=True,
-            divisions_x=6, divisions_y=1, label_surfaces=labels,
+            1,
+            1,
+            25,
+            0.4,
+            add_label_tab=True,
+            use_scoop=True,
+            divisions_x=6,
+            divisions_y=1,
+            label_surfaces=labels,
         )
         try:
             self.assert_closed_bin(mesh)
@@ -274,12 +309,20 @@ class CompartmentTest(unittest.TestCase):
             with self.subTest(stacking=stacking, divisions=divisions, height=height):
                 width = 2 if divisions == (2, 3) else 1
                 kwargs = dict(
-                    add_profile=stacking, divisions_x=divisions[0], divisions_y=divisions[1],
+                    add_profile=stacking,
+                    divisions_x=divisions[0],
+                    divisions_y=divisions[1],
                 )
                 labels = []
                 base = addon.geometry.create_bin_mesh(width, 2, height, thickness, **kwargs)
                 mesh = addon.geometry.create_bin_mesh(
-                    width, 2, height, thickness, add_label_tab=True, label_surfaces=labels, **kwargs,
+                    width,
+                    2,
+                    height,
+                    thickness,
+                    add_label_tab=True,
+                    label_surfaces=labels,
+                    **kwargs,
                 )
                 try:
                     self.assert_closed_bin(mesh)
