@@ -1,0 +1,21 @@
+target-version = "py311"
+line-length = 120
+extend-exclude = ["__pycache__", "geometry/*.blend"]
+
+[lint]
+select = ["E", "W", "F", "I", "B", "UP", "PLR0915"]
+
+[lint.pylint]
+# CLAUDE.md: functions contain at most 20 executable statements.
+max-statements = 20
+
+[lint.per-file-ignores]
+# Test files and benchmark case tables are exempt from the function-size rule.
+"tests/**" = ["PLR0915"]
+"benchmarks/cases.py" = ["PLR0915"]
+# Imports follow bl_info / the sys.path insert on purpose.
+"__init__.py" = ["E402"]
+"benchmarks/run.py" = ["E402"]
+
+[format]
+quote-style = "double"

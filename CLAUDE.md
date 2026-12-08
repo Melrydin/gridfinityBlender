@@ -14,9 +14,16 @@ python3 tests/run_all.py
 python3 tests/run_all.py --benchmarks
 ```
 
-Run `tests/run_all.py` before every commit that touches addon code. For a `perf` change, compare
-benchmark JSON from before and after on the same Blender build and thread count, and name the
-affected cases with their numbers in the report. `benchmarks/README.md` describes the suites.
+Lint and format with ruff (configured in `ruff.toml`, CI pins `ruff==0.17.6`):
+
+```sh
+ruff check .
+ruff format .
+```
+
+Run `ruff check .`, `ruff format .` and `tests/run_all.py` before every commit that touches addon code.
+For a `perf` change, compare benchmark JSON from before and after on the same Blender build and thread
+count, and name the affected cases with their numbers in the report. `benchmarks/README.md` describes the suites.
 
 ## Conventions
 
@@ -31,9 +38,11 @@ affected cases with their numbers in the report. `benchmarks/README.md` describe
   abstraction. Declarations, expressions and control statements each count once, including
   nested statements; continuation lines, comments and literal entries do not add to the count.
   Test files and benchmark case tables are exempt so setup and assertions stay together.
-  Lines cap at 120 characters, files at 500. No checker enforces this yet; apply it to all new
-  and changed code. `geometry.py` and `operators.py` already exceed 500 lines: when you change
-  them, move the touched area into its own module instead of adding to them.
+  Lines cap at 120 characters, files at 500. Ruff enforces the line length and the 20-statement
+  limit (`PLR0915`); existing over-long functions carry `# noqa: PLR0915` until refactored. The
+  file length is not checked yet; apply it to all new and changed code. `geometry.py` already
+  exceeds 500 lines: when you change it, move the touched area into its own module instead of
+  adding to it.
 - Type hints on every new or changed function signature, and on module-level data where the
   type is not obvious.
 - **Comments only where the code cannot show the *why*** — Blender pitfalls (Boolean solver
