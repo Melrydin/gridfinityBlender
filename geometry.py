@@ -713,6 +713,8 @@ def create_lid_mesh(nx: int, ny: int, thickness_mm: float, wall_thickness_mm: fl
     extrude_result = bmesh.ops.extrude_face_region(bm, geom=[bottom_face])
     extruded_verts = [elem for elem in extrude_result['geom'] if isinstance(elem, bmesh.types.BMVert)]
 
+    # extrude_face_region keeps the original face; left inside the solid it shares edges with three faces.
+    bmesh.ops.delete(bm, geom=[bottom_face], context='FACES_ONLY')
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -plug_height), verts=extruded_verts)
 
     bm.verts.ensure_lookup_table()
@@ -734,6 +736,7 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
     lip_total_height = LID_LIP_TOTAL_HEIGHT
     extrude_up = bmesh.ops.extrude_face_region(bm, geom=[top_face])
     top_verts = [elem for elem in extrude_up['geom'] if isinstance(elem, bmesh.types.BMVert)]
+    bmesh.ops.delete(bm, geom=[top_face], context='FACES_ONLY')
     bmesh.ops.translate(bm, vec=(0.0, 0.0, lip_total_height), verts=top_verts)
 
     current_top_face = None
@@ -753,6 +756,7 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
 
     extrude_drop = bmesh.ops.extrude_face_region(bm, geom=[current_top_face])
     drop_verts = [elem for elem in extrude_drop['geom'] if isinstance(elem, bmesh.types.BMVert)]
+    bmesh.ops.delete(bm, geom=[current_top_face], context='FACES_ONLY')
     bmesh.ops.translate(bm, vec=(0.0, 0.0, -LID_DROP_HEIGHT), verts=drop_verts)
 
     bm.verts.ensure_lookup_table()
