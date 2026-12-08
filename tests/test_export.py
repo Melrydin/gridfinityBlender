@@ -1,18 +1,17 @@
 """Run: blender -b --factory-startup --python-exit-code 1 --python tests/test_export.py."""
 
-from collections import Counter
-from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+from collections import Counter
+from pathlib import Path
 
 import bpy
 import mathutils
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # Blender does not put the script folder on sys.path
-from helpers import addon, mesh_stats, GridfinityCase, PITCH_MM, CLEARANCE_MM, SIZE_TOLERANCE_MM
-
+from helpers import CLEARANCE_MM, PITCH_MM, SIZE_TOLERANCE_MM, GridfinityCase, addon, mesh_stats
 
 EXPORT_PARTNER_KEY = addon.constants.EXPORT_PARTNER_KEY
 STL_HEADER_BYTES = 80
@@ -112,7 +111,7 @@ class BatchExportTest(GridfinityCase):
                 self.assertEqual(len(triangles), len(part.data.loop_triangles))
                 self.assertEqual(count_open_edges(triangles), 0)
                 expected = mesh_stats(part).size
-                for measured, wanted in zip(stl_size_mm(triangles), expected):
+                for measured, wanted in zip(stl_size_mm(triangles), expected, strict=True):
                     self.assertAlmostEqual(measured, wanted, delta=SIZE_TOLERANCE_MM)
                 self.assertLessEqual(max(stl_size_mm(triangles)[:2]), 84.0 + SIZE_TOLERANCE_MM)
 
@@ -223,10 +222,10 @@ class BatchExportTest(GridfinityCase):
             for obj in (part, plate):
                 obj.data.calc_loop_triangles()
             self.assertEqual(len(triangles), len(part.data.loop_triangles) + len(plate.data.loop_triangles))
-            for measured, limit in zip(stl_size_mm(triangles)[:2], (bed_x, bed_y)):
+            for measured, limit in zip(stl_size_mm(triangles)[:2], (bed_x, bed_y), strict=True):
                 self.assertLessEqual(measured, limit + SIZE_TOLERANCE_MM)
-            for box_range, plate_range in zip(self.world_footprint(part), self.world_footprint(plate)):
-                for box_edge, plate_edge in zip(box_range, plate_range):
+            for box_range, plate_range in zip(self.world_footprint(part), self.world_footprint(plate), strict=True):
+                for box_edge, plate_edge in zip(box_range, plate_range, strict=True):
                     self.assertAlmostEqual(box_edge, plate_edge, delta=MAX_TAB_REACH_MM + CLEARANCE_MM)
 
     def test_split_hollow_complete_box_exports_one_file_per_piece(self):

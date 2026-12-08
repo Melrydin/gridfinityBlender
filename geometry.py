@@ -1,11 +1,11 @@
-import bmesh
-import os
-import mathutils
 import math
-import bpy
+import os
 from bisect import bisect_right
 from dataclasses import dataclass
-from typing import List, Tuple, Dict, Optional, Union
+
+import bmesh
+import bpy
+import mathutils
 
 from .baseplate import create_baseplate_unit_mesh, tile_baseplate_mesh  # noqa: F401  (print_bed imports it from here)
 from .constants import (
@@ -57,7 +57,7 @@ class LabelSurface:
 
 @dataclass
 class BinCavity:
-    opening: List[mathutils.Vector]
+    opening: list[mathutils.Vector]
     faces: set[bmesh.types.BMFace]
 
     @property
@@ -95,7 +95,7 @@ def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
                 break
 
 
-def create_bin_mesh(
+def create_bin_mesh(  # noqa: PLR0915
     nx: int,
     ny: int,
     height_mm: float,
@@ -106,7 +106,7 @@ def create_bin_mesh(
     use_scoop: bool = False,
     divisions_x: int = 1,
     divisions_y: int = 1,
-    label_surfaces: Optional[List[LabelSurface]] = None,
+    label_surfaces: list[LabelSurface] | None = None,
 ) -> bmesh.types.BMesh:
     """
     Create a hollow Gridfinity bin bmesh.
@@ -162,7 +162,7 @@ def create_solid_bin_mesh(
     return bm
 
 
-def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> Tuple[bmesh.types.BMesh, float]:
+def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> tuple[bmesh.types.BMesh, float]:
     width = (nx * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     depth = (ny * GRIDFINITY_PITCH) - GRIDFINITY_CLEARANCE
     height = height_mm * 0.001
@@ -187,7 +187,7 @@ def _create_base_bin_geometry(nx: int, ny: int, height_mm: float) -> Tuple[bmesh
     return bm, height
 
 
-def _compartment_spans(lower: float, upper: float, thickness: float, count: int) -> List[Tuple[float, float]]:
+def _compartment_spans(lower: float, upper: float, thickness: float, count: int) -> list[tuple[float, float]]:
     if count < 1:
         raise ValueError("Set at least one compartment per axis.")
     clear = (upper - lower - (count - 1) * thickness) / count
@@ -217,7 +217,7 @@ def _divide_bin_opening(
     bm: bmesh.types.BMesh,
     opening: bmesh.types.BMFace,
     thickness: float,
-    divisions: Tuple[int, int],
+    divisions: tuple[int, int],
 ) -> dict[tuple[int, int], bmesh.types.BMFace]:
     """Split the opening into cavity faces and the wall strips between them."""
     partitions = []
@@ -265,7 +265,7 @@ def _inset_compartment(polygon, walls, offset):
     return polygon
 
 
-def _add_rounded_compartment(bm, opening, depth):
+def _add_rounded_compartment(bm, opening, depth):  # noqa: PLR0915
     """Build the rounded cavity from convex cross-sections below its opening."""
     rim = {tuple(vert.co): vert for vert in opening.verts}
     polygon = [vert.co.copy() for vert in opening.verts]
@@ -273,7 +273,7 @@ def _add_rounded_compartment(bm, opening, depth):
     rim_z = polygon[0].z
     floor_z = rim_z - depth
     walls = []
-    for start, end in zip(polygon, polygon[1:] + polygon[:1]):
+    for start, end in zip(polygon, polygon[1:] + polygon[:1], strict=True):
         edge = end - start
         inward = mathutils.Vector((-edge.y, edge.x, 0))
         if inward.dot(center - start) < 0:
@@ -282,7 +282,9 @@ def _add_rounded_compartment(bm, opening, depth):
 
     radius = BIN_INNER_BEVEL
     floor = _inset_compartment(polygon, walls, radius)
-    if len(floor) < 3 or not any(mathutils.geometry.area_tri(floor[0], a, b) > 0 for a, b in zip(floor[1:], floor[2:])):
+    if len(floor) < 3 or not any(
+        mathutils.geometry.area_tri(floor[0], a, b) > 0 for a, b in zip(floor[1:], floor[2:], strict=False)
+    ):
         raise ValueError("A compartment is too narrow near a rounded corner to fit the 1 mm floor rounding.")
 
     hull = bmesh.new()
@@ -342,13 +344,13 @@ def _add_rounded_compartment(bm, opening, depth):
         hull.free()
 
 
-def _apply_top_inset_and_bevel(
+def _apply_top_inset_and_bevel(  # noqa: PLR0915
     bm: bmesh.types.BMesh,
     thickness: float,
     extrude_depth: float,
     add_profile: bool,
     capture_opening: bool = False,
-    divisions: Tuple[int, int] = (1, 1),
+    divisions: tuple[int, int] = (1, 1),
 ) -> dict[tuple[int, int], BinCavity]:
     top_face = max(bm.faces, key=lambda f: f.calc_center_median().z)
     divided = divisions != (1, 1)
@@ -423,7 +425,7 @@ def _cavity_faces(bm: bmesh.types.BMesh, floor: float, rim: float) -> set[bmesh.
     return cavity
 
 
-def _apply_finger_scoop(bm: bmesh.types.BMesh, compartment: BinCavity, rise: float) -> None:
+def _apply_finger_scoop(bm: bmesh.types.BMesh, compartment: BinCavity, rise: float) -> None:  # noqa: PLR0915
     """Raise the rear half of a cavity floor and its side fillets into a scoop."""
     tolerance = SCOOP_CUT_TOLERANCE
     rim = max(point.z for point in compartment.opening)
@@ -490,7 +492,7 @@ def _apply_bin_top_profile(
     top_face: bmesh.types.BMFace,
     *,
     include_drop: bool = True,
-) -> Tuple[bmesh.types.BMFace, float]:
+) -> tuple[bmesh.types.BMFace, float]:
     """
     Creates the stacking lip profile on the top face of the bin.
     Returns the inner face and the Z depth of the profile.
@@ -525,7 +527,7 @@ def _label_boundary_path(edges, start):
     return path
 
 
-def _apply_label_tab(bm, compartment, position, cavity_depth):
+def _apply_label_tab(bm, compartment, position, cavity_depth):  # noqa: PLR0915
     """Replace the front of the cavity with a level ledge and a sloped underside."""
     tolerance = SCOOP_CUT_TOLERANCE
     rim = max(point.z for point in compartment.opening)
@@ -574,7 +576,7 @@ def _apply_label_tab(bm, compartment, position, cavity_depth):
     for y in (front + depth / 4, front + depth * 3 / 4):
         xs = [
             a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
-            for a, b in zip(outline, outline[1:] + outline[:1])
+            for a, b in zip(outline, outline[1:] + outline[:1], strict=True)
             if min(a.y, b.y) <= y < max(a.y, b.y)
         ]
         sections.append((min(xs), max(xs)))
@@ -584,7 +586,7 @@ def _apply_label_tab(bm, compartment, position, cavity_depth):
 
 
 def create_tab_text_object(
-    params: Dict[str, Union[int, float, str, bool]],
+    params: dict[str, int | float | str | bool],
     text: str,
     label: LabelSurface,
 ) -> bpy.types.Object:
@@ -603,7 +605,7 @@ def create_tab_text_object(
     return text_obj
 
 
-def create_lid_mesh(
+def create_lid_mesh(  # noqa: PLR0915
     nx: int, ny: int, thickness_mm: float, wall_thickness_mm: float, tolerance_mm: float
 ) -> bmesh.types.BMesh:
     """
@@ -649,7 +651,7 @@ def create_lid_mesh(
     return bm
 
 
-def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
+def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:  # noqa: PLR0915
     """
     Extends the top face of the lid upwards and extrudes the
     Gridfinity negative profile cavity into it.
@@ -692,9 +694,9 @@ def apply_stacking_profile_to_lid(bm: bmesh.types.BMesh) -> bmesh.types.BMesh:
     return bm
 
 
-def generate_lip_array(
+def generate_lip_array(  # noqa: PLR0915
     nx: int, ny: int, use_magnets: bool, use_infill: bool, stackable_baseplate: bool
-) -> Tuple[List[Tuple[float, float, float]], List[List[int]]]:
+) -> tuple[list[tuple[float, float, float]], list[list[int]]]:
     """
     Generates the merged lip array purely via data structures and matrix math.
     Uses highly optimized list comprehensions and a separate cache function.
@@ -763,9 +765,9 @@ def load_reference_object(object_name: str) -> bpy.types.Object:
     return data_to.objects[0]
 
 
-def get_cached_geometry(
+def get_cached_geometry(  # noqa: PLR0915
     use_magnets: bool, use_infill: bool, stackable_baseplate: bool
-) -> Dict[Tuple[bool, bool, bool], Tuple[List[Tuple[float, float, float]], List[List[int]]]]:
+) -> dict[tuple[bool, bool, bool], tuple[list[tuple[float, float, float]], list[list[int]]]]:
     """
     Retrieves precalculated geometry from the cache or generates it if missing.
     Handles all Blender API interactions and disk I/O.

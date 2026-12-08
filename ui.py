@@ -71,7 +71,7 @@ class VIEW3D_PT_gridfinity_complete(GRIDFINITY_PT_base, bpy.types.Panel):
     bl_parent_id = "VIEW3D_PT_gridfinity"
     bl_order = 1
 
-    def draw(self, context):
+    def draw(self, context):  # noqa: PLR0915
         layout = self.layout
         setup_ui_layout(layout)
         props = context.scene.gridfinity

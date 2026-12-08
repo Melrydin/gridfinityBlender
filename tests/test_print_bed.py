@@ -1,20 +1,19 @@
 """Run with Blender 4.5: blender -b --python-exit-code 1 --python tests/test_print_bed.py."""
 
 import importlib.util
-from collections import Counter
-from itertools import product
-from pathlib import Path
 import struct
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from collections import Counter
+from itertools import product
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-import bpy
 import bmesh
+import bpy
 from mathutils.bvhtree import BVHTree
-
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -47,7 +46,7 @@ def world_bvh(obj):
 
 
 def overlap_mm3(first, second):
-    mesh = addon.operators.print_bed.boolean_mesh(bpy.context, first, second, "INTERSECT")
+    mesh = addon.print_bed.boolean_mesh(bpy.context, first, second, "INTERSECT")
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)
@@ -110,7 +109,7 @@ class PrintBedTest(unittest.TestCase):
         self.props.print_bed_y = y
 
     def assert_printable(self, obj, x, y):
-        for (lower, upper), limit in zip(bounds_mm(obj), (x, y)):
+        for (lower, upper), limit in zip(bounds_mm(obj), (x, y), strict=False):
             self.assertLessEqual(upper - lower, limit + 0.001)
         bm = bmesh.new()
         try:
@@ -503,14 +502,14 @@ class PrintBedTest(unittest.TestCase):
                 self.setUp()
                 self.set_bed(85, 84)
                 mesh_count = len(bpy.data.meshes)
-                center = addon.operators.center_origin_to_bounds
+                center = addon.print_parts.center_origin_to_bounds
 
-                def center_or_fail(obj, *args):
+                def center_or_fail(obj, *args, component=component, center=center):
                     if obj.name.startswith(component) and "_Part_2_1" in obj.name:
                         raise RuntimeError("Part publication failed.")
                     return center(obj, *args)
 
-                with patch.object(addon.operators, "center_origin_to_bounds", center_or_fail):
+                with patch.object(addon.print_parts, "center_origin_to_bounds", center_or_fail):
                     with self.assertRaisesRegex(RuntimeError, "Part publication failed"):
                         bpy.ops.gridfinity.create_baseplate_with_bin()
                 self.assertFalse(bpy.context.scene.objects)
@@ -548,7 +547,7 @@ class PrintBedTest(unittest.TestCase):
         for solver in ("EXACT", "MANIFOLD"):
             if solver not in bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items:
                 self.skipTest(f"Blender has no {solver} Boolean solver")
-            with patch.object(addon.operators.print_bed, "boolean_solvers", return_value=(solver,)):
+            with patch.object(addon.print_bed, "boolean_solvers", return_value=(solver,)):
                 self.assertEqual(bpy.ops.gridfinity.create_stacking_lip_array(), {"FINISHED"})
             parts = generated_objects("Gridfinity_Lip_Array")
             results.append(
@@ -561,20 +560,20 @@ class PrintBedTest(unittest.TestCase):
                 }
             )
             for part in parts:
-                addon.operators.remove_mesh_object(part)
+                addon.print_parts.remove_mesh_object(part)
         exact, fast = results
         self.assertEqual(len(fast), 4)
         self.assertEqual(fast.keys(), exact.keys())
         for position, (bounds, volume) in fast.items():
             exact_bounds, exact_volume = exact[position]
             self.assertAlmostEqual(volume, exact_volume, delta=0.01)
-            for interval, exact_interval in zip(bounds, exact_bounds):
-                for value, reference in zip(interval, exact_interval):
+            for interval, exact_interval in zip(bounds, exact_bounds, strict=True):
+                for value, reference in zip(interval, exact_interval, strict=True):
                     self.assertAlmostEqual(value, reference, places=3)
 
     def test_invalid_fast_cut_retries_with_exact_and_cleans_up(self):
         self.set_bed(90, 84)
-        print_bed = addon.operators.print_bed
+        print_bed = addon.print_bed
         clip = print_bed.clip_to_box
         attempts = []
         mesh_count = len(bpy.data.meshes)
@@ -621,7 +620,7 @@ class PrintBedTest(unittest.TestCase):
         bpy.ops.mesh.primitive_cube_add(size=0.042)
         cutter = context.object
         eval_context = SimpleNamespace(evaluated_depsgraph_get=context.evaluated_depsgraph_get)
-        print_bed = addon.operators.print_bed
+        print_bed = addon.print_bed
         for offset, width in ((0, 0.042), (0.0315, 0.0315)):
             with self.subTest(offset=offset):
                 cutter.location.x = offset
@@ -632,7 +631,7 @@ class PrintBedTest(unittest.TestCase):
                     bpy.data.meshes.remove(mesh)
 
     def test_split_retries_collection_link_failures_without_leaking_datablocks(self):
-        print_bed = addon.operators.print_bed
+        print_bed = addon.print_bed
         bpy.ops.mesh.primitive_cube_add(size=0.084)
         obj = bpy.context.object
         bounds = print_bed.mesh_bounds(obj.data)
@@ -644,7 +643,7 @@ class PrintBedTest(unittest.TestCase):
                 original_objects = set(bpy.data.objects)
                 original_meshes = set(bpy.data.meshes)
 
-                def link(part):
+                def link(part, attempts=attempts, prefix=prefix):
                     if not attempts and part.name.startswith(prefix):
                         attempts.append(part.name)
                         raise RuntimeError("Simulated collection link failure")

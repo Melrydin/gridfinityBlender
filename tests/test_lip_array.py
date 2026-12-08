@@ -1,15 +1,14 @@
 """Run: blender -b --factory-startup --python-exit-code 1 --python tests/test_lip_array.py."""
 
-from itertools import product
-from pathlib import Path
 import sys
 import unittest
+from itertools import product
+from pathlib import Path
 
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # Blender does not put the script folder on sys.path
 from helpers import PITCH_MM, SIZE_TOLERANCE_MM, GridfinityCase, mesh_stats
-
 
 FLAGS = ("use_magnets", "use_infill", "stackable_baseplate")
 
@@ -24,7 +23,7 @@ class LipArrayTest(GridfinityCase):
 
     def test_every_flag_combination_is_closed_solid(self):
         for values in product((False, True), repeat=3):
-            flags = dict(zip(FLAGS, values))
+            flags = dict(zip(FLAGS, values, strict=True))
             with self.subTest(**flags):
                 self.assert_closed_solid(self.make_array(**flags))
 

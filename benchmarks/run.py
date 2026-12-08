@@ -1,18 +1,18 @@
 """Measure the public Gridfinity Blender operators and write comparable JSON results."""
 
 import argparse
+import importlib.util
+import json
+import platform
+import subprocess
+import sys
+import tempfile
 from collections import Counter
 from contextlib import contextmanager, nullcontext
 from fnmatch import fnmatchcase
 from functools import wraps
-import importlib.util
-import json
 from pathlib import Path
-import platform
 from statistics import median
-import subprocess
-import sys
-import tempfile
 from time import perf_counter_ns
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +84,7 @@ def temporary_scene(bpy):
         for obj in list(scene.objects):
             bpy.data.objects.remove(obj, do_unlink=True)
         bpy.data.scenes.remove(scene)
-        for database, before in zip(databases, existing):
+        for database, before in zip(databases, existing, strict=True):
             for datablock in set(database) - before:
                 if datablock.users == 0:
                     database.remove(datablock)

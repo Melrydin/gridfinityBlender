@@ -1,15 +1,14 @@
 """Run: blender -b --factory-startup --python-exit-code 1 --python tests/test_compartments.py."""
 
 import importlib.util
-from itertools import product
-from pathlib import Path
 import sys
 import unittest
+from itertools import product
+from pathlib import Path
 
-import bpy
 import bmesh
+import bpy
 from mathutils.bvhtree import BVHTree
-
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(

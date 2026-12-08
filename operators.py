@@ -1,44 +1,10 @@
-import bpy
 import bmesh
-import mathutils
-from . import dovetails, geometry, print_bed
+import bpy
+
+from . import geometry, print_parts
 from .baseplate import create_baseplate_unit_object
-from .constants import EXPORT_PARTNER_KEY
-
-
-BoxParts = dict[tuple[int, int], bpy.types.Object]
-
-
-def plan_box_spans(params: dict, bounds: list, limits: tuple, with_baseplate: bool) -> tuple | None:
-    """Row and column spans for a box that exceeds the print bed, or None when it needs no split."""
-    if not limits:
-        return None
-    clearance = bpy.context.scene.gridfinity.dovetail_clearance / print_bed.METERS_TO_MM
-    joint_space = dovetails.minimum_joint_space(clearance)
-    if with_baseplate:
-        grid_size = (params["nx"], params["ny"])
-        return print_bed.plan_complete_box(bounds, grid_size, limits, dovetails.MIN_REACH, joint_space)
-    if not any(upper - lower > limit + print_bed.BOUNDS_TOLERANCE for (lower, upper), limit in zip(bounds, limits)):
-        return None
-    grid_origin = tuple(-params[key] * geometry.GRIDFINITY_PITCH / 2 for key in ("nx", "ny"))
-    return print_bed.plan_box(bounds, grid_origin, limits, dovetails.MIN_REACH, joint_space)
-
-
-def box_joint_limits(params: dict, bounds: list, limits: tuple, with_baseplate: bool) -> tuple:
-    """Limits for the box dovetails: the box is inset from its baseplate, which must still fit beside a tab."""
-    if not with_baseplate:
-        return limits
-    plate_sizes = (params[key] * geometry.GRIDFINITY_PITCH for key in ("nx", "ny"))
-    return tuple(
-        limit - (plate_size - (upper - lower)) / 2
-        for limit, plate_size, (lower, upper) in zip(limits, plate_sizes, bounds)
-    )
-
-
-def pair_for_export(box: bpy.types.Object, baseplate: bpy.types.Object) -> None:
-    """Link both objects to each other; the batch export writes a mutually linked pair as one STL."""
-    box[EXPORT_PARTNER_KEY] = baseplate
-    baseplate[EXPORT_PARTNER_KEY] = box
+from .print_bed import METERS_TO_MM
+from .print_parts import BoxParts, remove_mesh_object
 
 
 def create_object_from_bmesh(name, bm, collection):
@@ -60,31 +26,6 @@ def apply_modifiers_via_depsgraph(obj, depsgraph):
     obj.modifiers.clear()
 
     bpy.data.meshes.remove(old_mesh)
-
-
-def center_origin_to_bounds(obj, assembly_center=None):
-    mesh = obj.data
-    if not mesh.vertices:
-        return
-
-    (min_x, max_x), (min_y, max_y), (min_z, _) = print_bed.mesh_bounds(mesh)
-
-    center_x = (min_x + max_x) / 2.0
-    center_y = (min_y + max_y) / 2.0
-    center = mathutils.Vector((center_x, center_y, min_z))
-
-    mesh.transform(mathutils.Matrix.Translation(-center))
-    mesh.update()
-    if assembly_center is None:
-        obj.location = (0.0, 0.0, min_z)
-    else:
-        obj.location = (center_x - assembly_center[0], center_y - assembly_center[1], min_z)
-
-
-def remove_mesh_object(obj):
-    mesh = obj.data
-    bpy.data.objects.remove(obj, do_unlink=True)
-    bpy.data.meshes.remove(mesh)
 
 
 def create_lip_grid_object(context, params, nx, ny, name):
@@ -114,7 +55,7 @@ def create_lip_grid_object(context, params, nx, ny, name):
     return obj
 
 
-def apply_tab_label(context, target_obj, params):
+def apply_tab_label(context, target_obj, params):  # noqa: PLR0915
     overrides = params["compartment_labels"]
     default = params["label_text"]
     labels = []
@@ -228,120 +169,55 @@ class GridfinityBaseOperator(bpy.types.Operator):
             return None
 
     def finalize_object(self, context, obj, name):
-        if obj.name not in context.collection.objects:
-            context.collection.objects.link(obj)
-        obj.name = name
-        center_origin_to_bounds(obj)
+        print_parts.finalize_single(context, obj, name)
         return {"FINISHED"}
 
-    def publish_segments(self, context, obj, name, bounds, segments, export_key):
-        center = tuple((lower + upper) / 2 for lower, upper in bounds[:2])
-        parts = []
-        try:
-            for column, row, mesh in segments:
-                part = bpy.data.objects.new(f"{name}_Part_{column}_{row}", mesh)
-                parts.append(part)
-                context.collection.objects.link(part)
-                part[export_key] = True
-                center_origin_to_bounds(part, center)
-        except Exception:
-            for part in parts:
-                bpy.data.objects.remove(part, do_unlink=True)
-            raise
-        remove_mesh_object(obj)
-        return parts
-
     def report_split(self, component, bounds, part_count):
-        width, depth = ((upper - lower) * print_bed.METERS_TO_MM for lower, upper in bounds[:2])
+        width, depth = ((upper - lower) * METERS_TO_MM for lower, upper in bounds[:2])
         self.report(
             {"INFO"},
             f"{component} ({width:.2f} × {depth:.2f} mm) exceeds the print bed. Created {part_count} printable parts.",
         )
 
     def finalize_box(self, context, obj, name, params, *, hollow, with_baseplate=False) -> set:
-        segments = []
-        published = None
+        state = print_parts.PartsState()
         success = False
         try:
             if hollow and params["bin_add_label_tab"]:
                 apply_tab_label(context, obj, params)
-            props = context.scene.gridfinity
-            limits = print_bed.print_bed_limits(context) if props.split_to_fit_print_bed else ()
-            bounds = print_bed.mesh_bounds(obj.data)
-            spans = plan_box_spans(params, bounds, limits, with_baseplate)
-            if spans:
-                clearance = props.dovetail_clearance / print_bed.METERS_TO_MM
-                segments = print_bed.split_mesh(context, obj, bounds, limits, spans)
-                joint_limits = box_joint_limits(params, bounds, limits, with_baseplate)
-                segments = dovetails.add_joints(
-                    context, segments, joint_limits, clearance, spacing=geometry.GRIDFINITY_PITCH
-                )
-                published = self.publish_segments(context, obj, name, bounds, segments, print_bed.BOX_PART_MM_EXPORT)
-                box_parts = {(column, row): part for (column, row, _), part in zip(segments, published)}
-            else:
-                self.finalize_object(context, obj, name)
-                published = [obj]
-                box_parts = {(1, 1): obj}
-            if with_baseplate and self.create_print_bed_baseplate(context, params, box_parts) == {"CANCELLED"}:
-                return {"CANCELLED"}
-            success = True
+            print_parts.build_box(context, obj, name, params, state, with_baseplate)
+            cancelled = with_baseplate and self.create_print_bed_baseplate(context, params, state.box_parts) == {
+                "CANCELLED"
+            }
+            success = not cancelled
         except ValueError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
         finally:
             if not success:
-                if published is None:
-                    remove_mesh_object(obj)
-                    for _, _, mesh in segments:
-                        bpy.data.meshes.remove(mesh)
-                else:
-                    for part in published:
-                        remove_mesh_object(part)
-        if segments:
-            self.report_split("Box", bounds, len(segments))
+                print_parts.discard_box(obj, state)
+        if not success:
+            return {"CANCELLED"}
+        if state.segments:
+            self.report_split("Box", state.bounds, len(state.segments))
         return {"FINISHED"}
 
     def finalize_baseplate(self, context, obj, name, grid_size=None, box_parts: BoxParts | None = None) -> set:
-        segments = []
+        state = print_parts.PartsState(box_parts=box_parts or {})
         try:
-            props = context.scene.gridfinity
-            limits = print_bed.print_bed_limits(context) if props.split_to_fit_print_bed else ()
-            bounds = print_bed.mesh_bounds(obj.data)
-            # A complete box is cut at seams that leave room for its own dovetails, so plan with them either way.
-            tab_reach = dovetails.MIN_REACH if limits and (props.baseplate_dovetails or box_parts) else 0.0
-            if grid_size is None:
-                if limits:
-                    segments = print_bed.split_for_print_bed(context, obj, bounds, limits, tab_reach)
-            else:
-                # The unit mesh is already in its final profile, including
-                # optional magnet pockets. Tiling translates it by exact pitch.
-                for axis, cells in enumerate(grid_size):
-                    lower, upper = bounds[axis]
-                    bounds[axis] = (lower, upper + (cells - 1) * geometry.GRIDFINITY_PITCH)
-                segments = print_bed.tile_for_print_bed(obj, grid_size, bounds, limits, tab_reach)
-            if tab_reach and segments and props.baseplate_dovetails:
-                clearance = props.dovetail_clearance / print_bed.METERS_TO_MM
-                segments = dovetails.add_joints(context, segments, limits, clearance)
-            if not segments:
-                obj[print_bed.BASEPLATE_MM_EXPORT] = True
-                result = self.finalize_object(context, obj, name)
-                if box_parts:
-                    pair_for_export(box_parts[1, 1], obj)
-                return result
-            parts = self.publish_segments(context, obj, name, bounds, segments, print_bed.BASEPLATE_MM_EXPORT)
-            if box_parts:
-                for (column, row, _), part in zip(segments, parts):
-                    pair_for_export(box_parts[column, row], part)
+            print_parts.build_baseplate_segments(context, obj, grid_size, bool(box_parts), state)
+            if not state.segments:
+                print_parts.place_single_baseplate(context, obj, name, box_parts)
+                return {"FINISHED"}
+            print_parts.publish_baseplate(context, obj, name, state)
         except Exception as error:
-            remove_mesh_object(obj)
-            for _, _, mesh in segments:
-                bpy.data.meshes.remove(mesh)
+            print_parts.discard_baseplate(obj, state)
             if not isinstance(error, ValueError):
                 raise
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
 
-        self.report_split("Baseplate", bounds, len(segments))
+        self.report_split("Baseplate", state.bounds, len(state.segments))
         return {"FINISHED"}
 
     def create_print_bed_baseplate(self, context, params, box_parts: BoxParts | None = None) -> set:
@@ -491,7 +367,7 @@ class GRIDFINITY_OT_create_drawer_fitted_grid(GridfinityBaseOperator):
     bl_idname = "gridfinity.create_drawer_fitted_grid"
     bl_label = "Create Fitted Drawer Grid"
 
-    def execute(self, context):
+    def execute(self, context):  # noqa: PLR0915
         props = context.scene.gridfinity
         drawer_x = props.drawer_x
         drawer_y = props.drawer_y

@@ -1,17 +1,16 @@
 """Run: blender -b --factory-startup --python-exit-code 1 --python tests/test_scoop.py."""
 
 import importlib.util
-from itertools import product
-from pathlib import Path
 import sys
 import unittest
+from itertools import product
+from pathlib import Path
 from unittest.mock import patch
 
-import bpy
 import bmesh
+import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -144,8 +143,10 @@ class ScoopTest(unittest.TestCase):
             self.assertLess(heights[2], floor + (rim - floor) * 0.2)
             self.assertAlmostEqual(surface_height(tree, 0, -0.009), floor, places=6)
             self.assertGreater(heights[-1], floor + (rim - floor) * 0.75)
-            slopes = [(b - a) / step for a, b, step in zip(heights, heights[1:], (0.25, 0.25, 0.25, 0.23))]
-            self.assertTrue(all(b > a > 0 for a, b in zip(slopes, slopes[1:])))
+            slopes = [
+                (b - a) / step for a, b, step in zip(heights, heights[1:], (0.25, 0.25, 0.25, 0.23), strict=False)
+            ]
+            self.assertTrue(all(b > a > 0 for a, b in zip(slopes, slopes[1:], strict=False)))
         finally:
             mesh.free()
 
@@ -165,7 +166,7 @@ class ScoopTest(unittest.TestCase):
                     self.assertAlmostEqual(heights[0], floor, delta=0.00003)
                     self.assertGreater(heights[3], floor + (rim - floor) * 0.3)
                     self.assertGreater(heights[-1], floor + (rim - floor) * 0.95)
-                    self.assertTrue(all(b >= a - 0.000001 for a, b in zip(heights, heights[1:])))
+                    self.assertTrue(all(b >= a - 0.000001 for a, b in zip(heights, heights[1:], strict=False)))
 
                     near_side = (0.042 - 0.0005) / 2 - (0.0026 if stacking else 0.0012) - 0.0002
                     for x in (-near_side, near_side):

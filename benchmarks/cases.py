@@ -60,11 +60,11 @@ def settings(size=(3, 2), bed=(220, 220), drawer=(120.5, 65.5), **overrides):
 
 
 def flags(values, keys):
-    return dict(zip(keys, values))
+    return dict(zip(keys, values, strict=True))
 
 
 def flag_name(values, names):
-    return "-".join(name for value, name in zip(values, names) if value) or "plain"
+    return "-".join(name for value, name in zip(values, names, strict=True) if value) or "plain"
 
 
 def lids():

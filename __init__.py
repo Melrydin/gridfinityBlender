@@ -11,10 +11,7 @@ bl_info = {
 
 import bpy
 
-from . import properties
-from . import operators
-from . import ui
-from . import exporter
+from . import exporter, operators, properties, ui
 
 classes = (
     properties.GridfinityProperties,
