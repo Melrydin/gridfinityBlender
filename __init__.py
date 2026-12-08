@@ -16,56 +16,34 @@ from . import operators
 from . import ui
 from . import exporter
 
+classes = (
+    properties.GridfinityProperties,
+    operators.GRIDFINITY_OT_create_baseplate,
+    operators.GRIDFINITY_OT_create_bin,
+    operators.GRIDFINITY_OT_create_solid_bin,
+    operators.GRIDFINITY_OT_create_baseplate_with_bin,
+    operators.GRIDFINITY_OT_create_baseplate_with_solid_bin,
+    operators.GRIDFINITY_OT_create_stacking_lip_array,
+    operators.GRIDFINITY_OT_create_drawer_fitted_grid,
+    operators.GRIDFINITY_OT_create_lid,
+    exporter.GRIDFINITY_OT_batch_export,
+    ui.VIEW3D_PT_gridfinity_panel,
+    ui.VIEW3D_PT_gridfinity_grid_settings,
+    ui.VIEW3D_PT_gridfinity_complete,
+    ui.VIEW3D_PT_gridfinity_drawer,
+    ui.VIEW3D_PT_gridfinity_lid,
+    ui.VIEW3D_PT_gridfinity_components,
+    ui.VIEW3D_PT_gridfinity_export,
+)
+
+_register_classes, _unregister_classes = bpy.utils.register_classes_factory(classes)
+
+
 def register():
-    # properties
-    bpy.utils.register_class(properties.GridfinityProperties)
+    _register_classes()
     bpy.types.Scene.gridfinity = bpy.props.PointerProperty(type=properties.GridfinityProperties)
 
-    # operators
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_baseplate)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_bin)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_solid_bin)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_baseplate_with_bin)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_baseplate_with_solid_bin)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_stacking_lip_array)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_drawer_fitted_grid)
-    bpy.utils.register_class(operators.GRIDFINITY_OT_create_lid)
-
-    # exporter
-    bpy.utils.register_class(exporter.GRIDFINITY_OT_batch_export)
-
-    # ui
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_panel)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_grid_settings)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_complete)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_drawer)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_lid)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_components)
-    bpy.utils.register_class(ui.VIEW3D_PT_gridfinity_export)
 
 def unregister():
-    # properties
     del bpy.types.Scene.gridfinity
-    bpy.utils.unregister_class(properties.GridfinityProperties)
-
-    # operators
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_baseplate)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_bin)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_solid_bin)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_baseplate_with_bin)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_baseplate_with_solid_bin)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_stacking_lip_array)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_drawer_fitted_grid)
-    bpy.utils.unregister_class(operators.GRIDFINITY_OT_create_lid)
-
-    # exporter
-    bpy.utils.unregister_class(exporter.GRIDFINITY_OT_batch_export)
-
-    # ui
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_panel)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_grid_settings)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_complete)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_drawer)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_lid)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_components)
-    bpy.utils.unregister_class(ui.VIEW3D_PT_gridfinity_export)
+    _unregister_classes()
