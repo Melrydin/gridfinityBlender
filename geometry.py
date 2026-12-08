@@ -7,27 +7,10 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from typing import List, Tuple, Dict, Optional, Union
 
-# Gridfinity-Constants
-GRIDFINITY_PITCH = 0.042
-GRIDFINITY_CLEARANCE = 0.0005
-GRIDFINITY_BASE_HEIGHT = 0.00475
-BASEPLATE_JOIN_HEIGHT = 0.0004
-
-# Geometry-Constants
-BEVEL_OFFSET = 0.0075
-BEVEL_SEGMENTS = 16
-BEVEL_PROFILE = 0.5
-
-# Baseplate-Constants
-BASEPLATE_INSET_THICKNESS_1 = 0.00215
-BASEPLATE_INSET_THICKNESS_2 = 0.0018
-BASEPLATE_INSET_THICKNESS_3 = 0.0008
-
-# Magnet-Constants
-MAGNET_RADIUS = 0.00325
-MAGNET_DEPTH = 0.0034
-MAGNET_OFFSET_X = 0.013
-MAGNET_OFFSET_Y = 0.013
+from .baseplate import create_baseplate_unit_mesh, tile_baseplate_mesh  # noqa: F401  (print_bed imports it from here)
+from .constants import (
+    BEVEL_OFFSET, BEVEL_PROFILE, BEVEL_SEGMENTS, GRIDFINITY_BASE_HEIGHT, GRIDFINITY_CLEARANCE, GRIDFINITY_PITCH,
+)
 
 # Bin-Constants
 BIN_INSET_THICKNESS = 0.0019
@@ -81,83 +64,6 @@ class BinCavity:
 _GEOMETRY_CACHE = {}
 
 
-def create_baseplate_unit_mesh() -> bmesh.types.BMesh:
-    """
-    Create a single Gridfinity baseplate unit bmesh restricted to 4.75mm height.
-    """
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-
-    vertical_edges = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 0.5]
-
-    # Give adjacent cells a shared side wall instead of a zero-thickness edge.
-    bmesh.ops.scale(bm, vec=(GRIDFINITY_PITCH, GRIDFINITY_PITCH, BASEPLATE_JOIN_HEIGHT), verts=bm.verts)
-
-    bmesh.ops.bevel(
-        bm,
-        geom=vertical_edges,
-        offset=BEVEL_OFFSET,
-        segments=BEVEL_SEGMENTS,
-        profile=BEVEL_PROFILE,
-        affect='EDGES'
-    )
-
-    bm.verts.ensure_lookup_table()
-    bm.faces.ensure_lookup_table()
-
-    bottom_face = min(bm.faces, key=lambda f: f.calc_center_median().z)
-
-    if bottom_face:
-        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=BASEPLATE_INSET_THICKNESS_1)
-        for vert in bottom_face.verts:
-            vert.co.z -= BASEPLATE_INSET_THICKNESS_1 - BASEPLATE_JOIN_HEIGHT
-
-        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=0.00001)
-        for vert in bottom_face.verts:
-            vert.co.z -= BASEPLATE_INSET_THICKNESS_2
-
-        bmesh.ops.inset_region(bm, faces=[bottom_face], thickness=BASEPLATE_INSET_THICKNESS_3)
-        for vert in bottom_face.verts:
-            vert.co.z -= BASEPLATE_INSET_THICKNESS_3
-
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005)
-
-    min_z = min(v.co.z for v in bm.verts)
-    bmesh.ops.translate(bm, vec=(0.0, 0.0, -min_z), verts=bm.verts)
-
-    return bm
-
-
-def tile_baseplate_mesh(unit: bpy.types.Mesh, columns: range, rows: range) -> bmesh.types.BMesh:
-    """Tile a closed cell by dropping its shared walls before welding."""
-    vertices = [tuple(vertex.co) for vertex in unit.vertices]
-    half_pitch = GRIDFINITY_PITCH / 2
-    sides = ((0, -half_pitch), (0, half_pitch), (1, -half_pitch), (1, half_pitch))
-    faces = []
-    for polygon in unit.polygons:
-        indices = tuple(polygon.vertices)
-        side = next(
-            (i for i, (axis, limit) in enumerate(sides)
-             if all(abs(vertices[index][axis] - limit) < 0.000001 for index in indices)),
-            None,
-        )
-        faces.append((indices, side))
-
-    bm = bmesh.new()
-    for x in columns:
-        for y in rows:
-            neighbors = (x > columns.start, x + 1 < columns.stop,
-                         y > rows.start, y + 1 < rows.stop)
-            tile = [bm.verts.new((vx + x * GRIDFINITY_PITCH, vy + y * GRIDFINITY_PITCH, vz))
-                    for vx, vy, vz in vertices]
-            for indices, side in faces:
-                if side is None or not neighbors[side]:
-                    bm.faces.new([tile[i] for i in indices])
-
-    bmesh.ops.remove_doubles(bm, verts=[vert for vert in bm.verts if vert.is_boundary], dist=0.000001)
-    return bm
-
-
 def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
     # Only join the reference pieces at their open edges. Nearby profile
     # vertices belong to different surfaces and must keep their positions.
@@ -183,20 +89,6 @@ def stitch_lip_array(bm: bmesh.types.BMesh) -> None:
                 _, split = bmesh.utils.edge_split(edge, start, factor)
                 bmesh.ops.weld_verts(bm, targetmap={midpoint: split})
                 break
-
-
-def create_magnet_cutter() -> bmesh.types.BMesh:
-    """
-    Creates the cutter bmesh for the magnet holes.
-    """
-    c_bm = bmesh.new()
-    offsets = [(MAGNET_OFFSET_X, MAGNET_OFFSET_Y), (MAGNET_OFFSET_X, -MAGNET_OFFSET_Y), (-MAGNET_OFFSET_X, MAGNET_OFFSET_Y), (-MAGNET_OFFSET_X, -MAGNET_OFFSET_Y)]
-
-    for ox, oy in offsets:
-        mag = bmesh.ops.create_cone(c_bm, cap_ends=True, cap_tris=False, segments=64, radius1=MAGNET_RADIUS, radius2=MAGNET_RADIUS, depth=MAGNET_DEPTH)
-        bmesh.ops.translate(c_bm, vec=(ox, oy, 0.0007), verts=mag['verts'])
-
-    return c_bm
 
 
 def create_bin_mesh(

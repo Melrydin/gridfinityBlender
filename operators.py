@@ -2,6 +2,7 @@ import bpy
 import bmesh
 import mathutils
 from . import dovetails, geometry, print_bed
+from .baseplate import create_baseplate_unit_object
 
 
 def create_object_from_bmesh(name, bm, collection):
@@ -300,30 +301,9 @@ class GridfinityBaseOperator(bpy.types.Operator):
         return self.finalize_baseplate(context, obj, f"Gridfinity_Baseplate_{nx}x{ny}", (nx, ny))
 
     def generate_baseplate_unit(self, context, params):
-        collection = context.collection
-
-        bm_base = geometry.create_baseplate_unit_mesh()
-        obj = create_object_from_bmesh("Gridfinity_Baseplate", bm_base, collection)
-
-        if params['use_magnets']:
-            bm_cutter = geometry.create_magnet_cutter()
-            cutter_obj = create_object_from_bmesh("Magnet_Cutter", bm_cutter, collection)
-
-            bool_mod = obj.modifiers.new(name="Gridfinity_Holes", type='BOOLEAN')
-            bool_mod.operation = 'DIFFERENCE'
-            bool_mod.object = cutter_obj
-            bool_mod.solver = 'EXACT'
-
-            try:
-                context.view_layer.update()
-                apply_modifiers_via_depsgraph(obj, context.evaluated_depsgraph_get())
-            except Exception:
-                remove_mesh_object(obj)
-                raise
-            finally:
-                remove_mesh_object(cutter_obj)
-
-        return obj
+        return create_baseplate_unit_object(
+            context, params['stackable_baseplate'], params['use_infill'], params['use_magnets']
+        )
 
 
 class GRIDFINITY_OT_create_lid(GridfinityBaseOperator):

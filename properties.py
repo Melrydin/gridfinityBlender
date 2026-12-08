@@ -118,7 +118,7 @@ class GridfinityProperties(bpy.types.PropertyGroup):
     )
     use_infill: bpy.props.BoolProperty(
         name="Solid Infill",
-        description="Use filled baseplates (flat T and filled X)",
+        description="Fill the grooves and junction holes between neighboring cells (flat T and filled X)",
         default=False
     )
     lid_thickness: bpy.props.FloatProperty(
@@ -152,7 +152,7 @@ class GridfinityProperties(bpy.types.PropertyGroup):
     )
     stackable_baseplate: bpy.props.BoolProperty(
     name="Stackable Baseplate",
-    description="Generates the standard Gridfinity profile on the underside",
+    description="Add a Gridfinity foot underside that seats into a socketed grid below",
     default=False
     )
     use_scoop: bpy.props.BoolProperty(
