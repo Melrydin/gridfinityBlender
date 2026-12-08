@@ -41,7 +41,7 @@ def plan_axis(lower, upper, grid_origin, limit, tab_reach=0.0):
             if tab_reach:
                 # The neighboring part may have space for a tab in the other direction.
                 return plan_axis(start, upper, grid_origin, limit)
-            raise ValueError("The print bed is too small to split this baseplate along the 42 mm grid.")
+            raise ValueError("The print bed is too small to split this model along the 42 mm grid.")
         if (tab_reach and upper - cut < GRIDFINITY_PITCH / 3
                 and cut - GRIDFINITY_PITCH > lower + BOUNDS_TOLERANCE
                 and upper - (cut - GRIDFINITY_PITCH) <= limit + BOUNDS_TOLERANCE):
@@ -212,18 +212,20 @@ def plan_box_axis(lower, upper, grid_origin, limit, tab_reach):
     return list(zip(edges, edges[1:]))
 
 
-def plan_box(bounds, grid_origin, limits, tab_reach, joint_space):
-    """Reject partitions without space for a joint before creating any meshes."""
+def plan_box(bounds: list, grid_origin: tuple, limits: tuple, tab_reach: float, joint_space: tuple,
+             spans: tuple | None = None) -> tuple:
+    """Reject partitions without space for a joint before creating any meshes; planned spans may be given."""
     normal_depth, tangent_length = joint_space
     for axis, (lower, upper) in enumerate(bounds[:2]):
         if (upper - lower > limits[axis] + BOUNDS_TOLERANCE
                 and (limits[axis] + BOUNDS_TOLERANCE < normal_depth
                      or limits[1 - axis] + BOUNDS_TOLERANCE < tangent_length)):
             raise ValueError("The print bed is too small to fit a box segment with its joints.")
-    spans = tuple(
-        plan_box_axis(lower, upper, origin, limit, tab_reach)
-        for (lower, upper), origin, limit in zip(bounds, grid_origin, limits)
-    )
+    if spans is None:
+        spans = tuple(
+            plan_box_axis(lower, upper, origin, limit, tab_reach)
+            for (lower, upper), origin, limit in zip(bounds, grid_origin, limits)
+        )
     widths = tuple([upper - lower for lower, upper in axis] for axis in spans)
     for axis, sizes in enumerate(widths):
         if len(sizes) == 1:
@@ -232,6 +234,25 @@ def plan_box(bounds, grid_origin, limits, tab_reach, joint_space):
                 or any(max(a, b) + BOUNDS_TOLERANCE < normal_depth for a, b in zip(sizes, sizes[1:]))):
             raise ValueError("The print bed is too small to fit a box segment with its joints.")
     return spans
+
+
+def plan_complete_box(bounds: list, grid_size: tuple, limits: tuple, tab_reach: float,
+                      joint_space: tuple) -> tuple | None:
+    """Cut a complete box at its baseplate's seams so every box part sits on exactly one baseplate part."""
+    plate_axes = [
+        plan_axis(-GRIDFINITY_PITCH / 2, cells * GRIDFINITY_PITCH - GRIDFINITY_PITCH / 2,
+                  -GRIDFINITY_PITCH / 2, limit, tab_reach)
+        for cells, limit in zip(grid_size, limits)
+    ]
+    if all(len(axis) == 1 for axis in plate_axes):
+        return None
+    spans = []
+    for (lower, upper), axis, cells in zip(bounds, plate_axes, grid_size):
+        # The baseplate frame starts at the first cell center; the box frame is centered on the grid.
+        shift = (cells - 1) * GRIDFINITY_PITCH / 2
+        edges = [lower] + [start - shift for start, _ in axis[1:]] + [upper]
+        spans.append(list(zip(edges, edges[1:])))
+    return plan_box(bounds, (0.0, 0.0), limits, tab_reach, joint_space, tuple(spans))
 
 
 def split_mesh(context, obj, bounds, limits, axis_spans):

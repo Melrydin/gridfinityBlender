@@ -390,11 +390,12 @@ class PrintBedTest(unittest.TestCase):
                             self.assertLessEqual(depth, 60.001)
 
     def test_oversized_boxes_split_and_export_as_individual_millimeter_parts(self):
-        for name, prefix, combined in (
-            ("create_bin", "Gridfinity_Box", False),
-            ("create_solid_bin", "Gridfinity_Complete_SolidBox", False),
-            ("create_baseplate_with_bin", "Gridfinity_Complete_Box", True),
-            ("create_baseplate_with_solid_bin", "Gridfinity_Complete_SolidBox", True),
+        # A complete box writes each box part and the baseplate part under it as one file.
+        for name, prefix in (
+            ("create_bin", "Gridfinity_Box"),
+            ("create_solid_bin", "Gridfinity_Complete_SolidBox"),
+            ("create_baseplate_with_bin", "Gridfinity_Complete_Box"),
+            ("create_baseplate_with_solid_bin", "Gridfinity_Complete_SolidBox"),
         ):
             with self.subTest(operator=name):
                 self.setUp()
@@ -411,7 +412,7 @@ class PrintBedTest(unittest.TestCase):
                     self.props.export_path = folder
                     self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
                     files = list(Path(folder).glob("*.stl"))
-                    self.assertEqual(len(files), 4 if combined else 2)
+                    self.assertEqual(len(files), 2)
                     for path in files:
                         width, depth = stl_size_mm(path)
                         self.assertGreater(width, 40)
@@ -675,16 +676,16 @@ class PrintBedTest(unittest.TestCase):
             self.assertAlmostEqual(max(b for _, b in intervals) - min(a for a, _ in intervals),
                                    85, places=3)
 
-    def test_stl_export_keeps_fitting_baseplate_separate_from_bin(self):
+    def test_stl_export_merges_fitting_baseplate_and_bin(self):
         self.set_bed(126, 84)
         self.assertEqual(bpy.ops.gridfinity.create_baseplate_with_bin(), {"FINISHED"})
         with tempfile.TemporaryDirectory() as folder:
             self.props.export_path = folder
             self.assertEqual(bpy.ops.gridfinity.batch_export(), {"FINISHED"})
             stls = list(Path(folder).glob("*.stl"))
-            self.assertEqual(len(stls), 2)
-            plate = next(path for path in stls if "Baseplate" in path.name)
-            self.assertEqual(tuple(round(v, 3) for v in stl_size_mm(plate)), (126, 84))
+            self.assertEqual(len(stls), 1)
+            self.assertTrue(stls[0].name.startswith("Gridfinity_Complete_Box_"))
+            self.assertEqual(tuple(round(v, 3) for v in stl_size_mm(stls[0])[:2]), (126, 84))
 
     def test_stl_export_does_not_write_empty_files_for_hidden_segments(self):
         self.set_bed(84, 84)

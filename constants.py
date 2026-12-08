@@ -21,3 +21,6 @@ MAGNET_RADIUS = 0.00325
 MAGNET_DEPTH = 0.0034
 MAGNET_OFFSET_X = 0.013
 MAGNET_OFFSET_Y = 0.013
+
+# Custom property on a complete box and its baseplate: each holds the other object, so a duplicate loses the pairing.
+EXPORT_PARTNER_KEY = "gridfinity_export_partner"
