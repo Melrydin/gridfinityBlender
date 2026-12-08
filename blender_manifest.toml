@@ -1,0 +1,27 @@
+schema_version = "1.0.0"
+
+id = "gridfinity_generator"
+version = "0.3.0"
+name = "Gridfinity Generator"
+tagline = "Generate Gridfinity baseplates, bins and lids"
+maintainer = "Melrydin"
+type = "add-on"
+
+website = "https://github.com/Melrydin/gridfinityBlender"
+tags = ["Object", "Mesh"]
+
+blender_version_min = "4.5.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Export STL files to a user-chosen directory"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "*.pyc",
+  "/.*",
+  "/tests/",
+  "/benchmarks/",
+  "/CLAUDE.md",
+]
