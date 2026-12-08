@@ -4,7 +4,7 @@
 
 A powerful Blender addon for procedurally generating precise, modular, and customizable Gridfinity storage components with advanced geometry merging and boolean operations for exact drawer fitting.
 
-[Features](#features) • [Installation](#installation) • [Usage](#usage) • [Releases](https://github.com/clemens/gridfinityBlender/releases) • [License](#license)
+[Features](#features) • [Installation](#installation) • [Usage](#usage) • [Releases](https://github.com/Melrydin/gridfinityBlender/releases) • [License](#license)
 
 </div>
 
@@ -13,10 +13,10 @@ A powerful Blender addon for procedurally generating precise, modular, and custo
 This addon streamlines the creation of professional-grade Gridfinity storage components directly within Blender. Whether you're designing custom organizers, fitting components into existing drawers, or batch-exporting for 3D printing, this tool provides precise control and automated workflows.
 
 **Key Capabilities:**
-- 🎨 Procedural component generation with real-time parameter adjustments
+- 🎨 Procedural component generation with adjustable parameters
 - 📏 Millimeter-precise dimensions for perfect drawer fits
 - 🔄 Smart boolean operations for seamless geometry merging
-- 📦 Batch STL export with intelligent grouping
+- 📦 Batch STL export in millimeters, one file per printable piece
 - 🔌 Supports Blender 4.5 and newer
 
 ## Origin and Source
@@ -32,18 +32,19 @@ The Gridfinity organizational system was invented by Zack Freedman. Discover mor
 - **Height Units:** Choose between official 7mm Gridfinity units or custom millimeter values
 - **Bin Parameters:** Customize total bin height and wall thickness (in millimeters)
 - **Drawer Constraints:** Specify maximum drawer dimensions for precise fitting
-- **Real-time Preview:** Adjust parameters and see changes instantly
+- **Regenerate Quickly:** Adjust parameters and click a generate button again to create a new part
 
 ### 🏗️ Gridfinity Components
 
 #### Complete Generation Modes
-- **Baseplate + Hollow Bin:** Unified object with standard baseplate and hollow storage bin
-- **Baseplate + Solid Bin:** Unified object with baseplate and solid block (includes stacking rim)
+- **Baseplate + Hollow Bin:** Standard baseplate and hollow storage bin, generated together at the same origin as two objects and exported together as one STL file
+- **Baseplate + Solid Bin:** Baseplate and solid block (includes stacking rim), generated together at the same origin as two objects and exported together as one STL file
 - **Optional Stacking Profiles:** Add standardized stacking profiles to bins and lids for seamless component stacking
 - **Optional Label Tabs:** Level tabs span the full inside width of each compartment
 - **Finger Scoop** adds a ramp from the midpoint of each compartment to its rear rim. The front half stays flat for storage.
 - **Compartments X** and **Compartments Y** divide a hollow bin into equally sized compartments. A setting of 1 in both directions produces a single cavity. Dividers use the configured wall thickness.
-- **Stackable Baseplates:** Generate Gridfinity-profile underside for stacking multiple grids
+- **Stackable Baseplates:** Add a 4.75 mm Gridfinity foot underside (0.25 mm clearance per side) so a baseplate seats into a stacking lip array or a socketed Gridfinity baseplate below. The flat-topped baseplate from **Create Baseplate** has no sockets, so it cannot receive another stackable baseplate
+- **Solid Baseplate Infill:** Fills the grooves and junction holes between neighboring cells. A single cell is unchanged. With **Stackable Baseplate** on, only the upper tier is filled; the underside keeps individual feet so it still seats
 
 #### Drawer Fit Mode
 The intelligent fitting system automatically:
@@ -59,7 +60,7 @@ The intelligent fitting system automatically:
 - **Customizable Thickness:** Set lid thickness to match your design requirements
 
 #### Standalone Components
-- **Baseplate Only:** Single flat array at standard 4.75mm height
+- **Baseplate Only:** Flat array at standard 4.75mm height; **Stackable Baseplate** adds an underside (9.5 mm total) and **Solid Baseplate Infill** fills between cells
 - **Stacking Lip Array:** Procedurally generated stacking profiles with optimized topology
 - **Hollow Bin Only:** Raw bin walls and inner bottom bevel (baseplate-free)
 - **Solid Bin Only:** Solid block with stacking rim (baseplate-free)
@@ -68,14 +69,15 @@ The intelligent fitting system automatically:
 
 #### Intelligent Batch Export
 - **One-Click STL Export:** Export all generated objects simultaneously
-- **Smart Grouping:** Automatically merges overlapping components based on geometric centers
+- **One File per Piece:** Every visible object becomes its own STL in millimeters. A baseplate and the bin created with it by **Baseplate + Hollow/Solid Bin** are exported together as one STL; when they are split for the print bed, each box part is exported together with the baseplate part under it. Bins and lids are always separate files
+- **Visible Objects Only:** Hidden Gridfinity objects are skipped
 - **Auto Naming:** Descriptive filenames generated without manual input
-- **API Compatibility:** Seamlessly switches between native C++ (Blender 4.1+) and legacy Python exporters
+- **API Compatibility:** Uses Blender's native STL exporter (`bpy.ops.wm.stl_export`, Blender 4.5+)
 
 ## Installation
 
 ### Method 1: From GitHub (Recommended)
-1. Download the latest release as a `.zip` file from the [Releases page](https://github.com/clemens/gridfinityBlender/releases)
+1. Download the latest release as a `.zip` file from the [Releases page](https://github.com/Melrydin/gridfinityBlender/releases)
 2. In Blender, navigate to **Edit → Preferences → Add-ons**
 3. Click **Install** and select the downloaded ZIP file
 4. Search for "Gridfinity" and enable the addon by checking the box
@@ -99,9 +101,9 @@ The intelligent fitting system automatically:
    - Navigate to the **Gridfinity** tab
 
 2. **Set Your Dimensions**
-   - Enter **Grid Size** (number of 42mm units in X and Y)
-   - Enter the usable **Print Bed X** and **Print Bed Y** dimensions in millimeters (defaults to 220 × 220 mm).
-   - Customize **Bin Height** and **Wall Thickness** (millimeters)
+   - Enter **Width X** and **Depth Y** under **Grid Settings** (number of 42mm units, 1 to 50)
+   - Enter the usable **Print Bed X (mm)** and **Print Bed Y (mm)** dimensions (defaults to 220 × 220 mm). They apply while **Split to Fit Print Bed** is enabled.
+   - Customize **Z Units** (or **Bin Height mm** with official units off) and **Wall Thickness mm**
    - Optionally set **Drawer Constraints** for fitted generation
 
 3. **Generate Components**
@@ -111,29 +113,33 @@ The intelligent fitting system automatically:
 
    Baseplates that exceed the print bed are split at 42 mm grid lines and stay
    in their assembled positions in Blender. **Batch Export STL** writes each
-   visible baseplate part to its own STL file in millimeter scale.
+   visible part to its own STL file in millimeters.
 
    **Split to Fit Print Bed** is enabled by default. Turn it off to generate
    each box or baseplate as a single mesh at its full size.
 
-   Enable **Baseplate Dovetail Joints** under **Grid Settings** to connect neighboring
+   Enable **Baseplate Dovetail Joints** under **Grid Settings** (requires **Split to Fit
+   Print Bed**) to connect neighboring
    parts along their internal seams. Each two-unit span (84 mm) gets a joint,
    including a final shorter span with shared material. **Dovetail Clearance (mm)**
    controls the gap on each mating face and starts at 0.20 mm. Assemble the
    printed parts by lowering them vertically into the matching joints.
 
-   Oversized hollow and solid boxes also split automatically to fit **Print Bed X**
-   and **Print Bed Y**. Their parts include dovetails at the cut seams and export
+   With **Split to Fit Print Bed** enabled, oversized hollow and solid boxes also split
+   automatically to fit **Print Bed X** and **Print Bed Y**. Their parts include dovetails at the cut seams and export
    as individual STL files in millimeters. The same clearance setting applies.
+
+   A box created together with its baseplate (**Baseplate + Hollow/Solid Bin**) is cut at the
+   same 42 mm grid lines as the baseplate, and each box part is exported together with the
+   baseplate part under it as one STL that fits the print bed.
 
 ### Workflow Examples
 
 #### Generating a Stackable Grid System
-1. Create your base grid (e.g., 4×3 with official 6 Z-units height)
-2. Enable **Stackable Baseplate** for stacking capability
-3. Create a second grid layer above the first
-4. Both grids will nest perfectly when printed
-5. Export all components and stack after printing
+1. Create the lower layer as a **Stacking Lip Array** or **Generate Fitted Grid** (these have sockets)
+2. Enable **Stackable Baseplate** and create the upper layer
+3. The upper layer's underside feet seat into the sockets of the lower layer
+4. Export all components and stack after printing
 
 #### Creating Bins with Labels
 1. Set grid dimensions and customize height
@@ -151,8 +157,8 @@ The intelligent fitting system automatically:
 5. Test fit and export
 
 #### Creating a Fitted Drawer Organizer
-1. Measure your drawer: 300mm × 200mm × 80mm
-2. Set **Drawer Constraints** to these dimensions
+1. Measure your drawer: 300mm × 200mm (the fit uses width and depth only)
+2. Set **Max Drawer Width X** and **Max Drawer Depth Y** to these dimensions
 3. Click **Generate Fitted Grid**
 4. Adjust fine details if needed
 5. Export to STL with a single click
@@ -160,16 +166,16 @@ The intelligent fitting system automatically:
 #### Batch Exporting Multiple Components
 1. Generate several different Gridfinity components in your scene
 2. Navigate to **Export Utilities**
-3. Click **Batch Export STL**
-4. Select export directory
-5. All components are automatically named and grouped
+3. Set the export **Folder**
+4. Click **Batch Export STL**
+5. All visible components are automatically named and exported, one STL per piece; a baseplate and the bin created with it share one STL
 
 ## Advanced Features
 
 ### Stacking System
 - **Multi-Level Organization:** Create vertically stacked storage configurations
 - **Stacking Profiles:** Both bins and lids support optional Gridfinity-standard stacking profiles
-- **Stackable Baseplates:** Underside profiles allow grids to stack on top of each other
+- **Stackable Baseplates:** An underside foot profile lets a baseplate seat into a socketed grid below
 - **Perfect Alignment:** Automatic positioning ensures clean, stable stacking
 
 ### Labeling System
@@ -190,7 +196,7 @@ Full support for magnetic baseplate configurations enables compatible components
 | Issue | Solution |
 |-------|----------|
 | Addon not appearing after install | Restart Blender completely |
-| Export produces invalid STL | Ensure Blender 4.1+ or check Python exporter compatibility |
+| Export produces invalid STL | Ensure you run Blender 4.5 or newer |
 | Generated geometry looks corrupted | Reset parameters to defaults and regenerate |
 | Boolean operations fail | Increase wall thickness or check for overlapping geometry |
 
@@ -200,7 +206,7 @@ This addon is provided under the terms specified in the [LICENSE](LICENSE) file.
 
 ## Support & Contributions
 
-- **Report Issues:** Please use the [GitHub Issues](https://github.com/clemens/gridfinityBlender/issues) page
+- **Report Issues:** Please use the [GitHub Issues](https://github.com/Melrydin/gridfinityBlender/issues) page
 - **Feature Requests:** Share your ideas through GitHub Issues
 - **Contributions:** Pull requests are welcome!
 

@@ -45,5 +45,18 @@ The full matrix crosses applicable switches and styles. Continuous settings use 
 
 - Each trial starts in a fresh scene. Startup, scene cleanup and generation of meshes used to prepare an export are outside the timed interval. The in-process geometry cache remains available across trials. Use the same Blender build, thread count, case filters and warmup count when comparing two revisions.
 - JSON includes the Git revision, Blender build, raw durations, median and minimum per case, mesh and STL counts, and per-stage durations and call counts. Phase timings are inclusive. For example, dovetail generation includes its Boolean calls and mesh validation.
-- Failed cases are recorded with their stage, error and elapsed time where available. The runner continues to other cases. Add `--strict` to fail the command if any benchmark fails. The full suite includes the 8×8 magnet baseplate with dovetails on a 90×90 mm bed and the 20×20 magnet baseplate with dovetails on a 220×220 mm bed to check for regressions in these configurations. The 20×20 baseplate with magnets and dovetails takes about 18 s per trial.
+- Failed cases are recorded with their stage, error and elapsed time where available. The runner continues to other cases. Add `--strict` to fail the command if any benchmark fails. The full suite includes the 8×8 magnet baseplate with dovetails on a 90×90 mm bed and the 20×20 magnet baseplate with dovetails on a 220×220 mm bed to check for regressions in these configurations. The 20×20 baseplate with magnets and dovetails takes about 3 s per trial.
 - Use the existing tests for geometry assertions. Benchmark output counts help detect changes in the amount of work performed.
+
+## Comparing two runs
+
+`benchmarks/compare.py` compares two JSON files from `--json` without Blender. It matches cases by name and compares the median per case. It reports cases that exist in only one file, status changes such as ok to error, and changes in mesh, vertex, face and STL counts. It warns when the suite, match filters, Blender version or build, platform, thread count, warmup or repeat count differ.
+
+```sh
+python3 benchmarks/compare.py before.json after.json --threshold 10 --phases --fail-on-regression
+```
+
+- `--threshold` is the percent change above which a case counts as a regression or improvement (more than the threshold, default 10).
+- `--min-ms` ignores cases where both medians are below this value (default 1.0).
+- `--phases` also lists the per-phase medians of regressed and improved cases.
+- `--fail-on-regression` exits with status 1 if any case regressed or newly fails (ok to error, or an error case only in the new file). Cases failing in both files are listed separately. Without common cases the script always exits with status 1.

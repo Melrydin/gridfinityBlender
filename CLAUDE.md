@@ -5,17 +5,16 @@ drawer grids, splits them to fit a print bed, joins the parts with dovetails and
 
 ## Running checks
 
-Every test file and the benchmarks run inside background Blender from the repository root.
+Every test file and the benchmarks run inside background Blender from the repository root. One command
+discovers every `tests/test_*.py`, runs each in its own Blender process (binary from `$BLENDER`, default
+`blender`) and prints a pass/fail summary. `--benchmarks` adds the benchmark smoke suite, as CI does.
 
 ```sh
-blender -b --factory-startup --python-exit-code 1 --python tests/test_print_bed.py
-blender -b --factory-startup --python-exit-code 1 --python tests/test_compartments.py
-blender -b --factory-startup --python-exit-code 1 --python tests/test_scoop.py
-blender -b --factory-startup --threads 2 --python-exit-code 1 \
-  --python benchmarks/run.py -- --strict
+python3 tests/run_all.py
+python3 tests/run_all.py --benchmarks
 ```
 
-Run all three test files before every commit that touches addon code. For a `perf` change, compare
+Run `tests/run_all.py` before every commit that touches addon code. For a `perf` change, compare
 benchmark JSON from before and after on the same Blender build and thread count, and name the
 affected cases with their numbers in the report. `benchmarks/README.md` describes the suites.
 
