@@ -215,4 +215,4 @@ This addon is provided under the terms specified in the [LICENSE](LICENSE) file.
 **Created by:** Clemens, Melrydin
 **Last Updated:** May 15, 2026
 **Blender Compatibility:** 4.5+ (LTS and Latest)
-**Current Development Version:** 0.3.0-dev
+**Current Version:** 0.4.0
